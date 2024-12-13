@@ -43,11 +43,11 @@ def generateNoduleSplitFiles():
         nodules = scan[scani].cluster_annotations()
         print("This scan" + str(scani) + " has %d nodules." % len(nodules))
         for i, nod in enumerate(nodules):
-            if len(nod) >= 3 and len(nod) <= 4:
+            if len(nod) >= 3 and len(nod) <= 4: ### filter nodules with 3-4 annotations
                 nod_mal = []
                 for nod_anni in range(len(nod)):
                     nod_mal.append(nod[nod_anni].malignancy)
-                if np.mean(nod_mal) != 3.0:
+                if np.mean(nod_mal) != 3.0: ### filter nodules with mean malignancy 3
                     nod_list.append(totalnod)
                     totalnod += 1
                     nod_meanmal_list.append(np.mean(nod_mal))
@@ -65,7 +65,7 @@ def generateDatasetforSplit(splitnumber, threeD, resize_shape):
     """
     Generate and save data set for specified split. Preprocessing to image, mask and labels of nodule.
     :param splitnumber: number of split to be processed
-    :param threeD: Bool, True: for cropping out volume, False: for cropping out center slice
+    :param threeD: Bool, True: for cropping out volume, False: for cropping out center slice ### ?
     :param resize_shape: resize shape of slice/volume
     """
     split_train = np.load("split" + str(splitnumber) + "_train.npy")
@@ -104,6 +104,13 @@ def generateDatasetforSplit(splitnumber, threeD, resize_shape):
                                   np.mean(nod_lob), np.std(nod_lob),
                                   np.mean(nod_spic), np.std(nod_spic), np.mean(nod_tex), np.std(nod_tex),
                                   np.mean(nod_mal), np.std(nod_mal)]
+                        ### Index 0-8: Individual ratings for attributes such as subtlety, internal structure,
+                        ###  calcification, sphericity, margin, lobulation, spiculation, texture, and malignancy
+                        ###  from a single annotator. Stored in raw, as individual values provided by each annotator
+                        ### Agregated statistics in scalar values: mean and SD:
+                        ### Index 9-24: Mean and standard deviation of the above attributes across all annotators.
+                        ### Index 25: Mean malignancy rating (np.mean(nod_mal)).
+                        ### Index 26: Standard deviation of malignancy ratings (np.std(nod_mal)).
 
                         mask = nod[nod_anni].boolean_mask()
                         bbox = nod[nod_anni].bbox()
@@ -316,6 +323,10 @@ def load_lidc(batch_size,
     fin_train_dataset = []
     counter = 0
     for i in range(train_imgs.shape[0]):
+        ### subtract 1 to normalize attribute values to start at 0
+        ### Depending on the range of the attributes, they are divided by 3, 4 or 5 to normalize them to [0,1]
+        ### only mean attributes are included, not SD since here its focused on predicting the central tendency
+        ###  rather than capturing the variability among annotators
         attr_label = np.asarray([(train_labels[i, 9] - 1) / 4.0,
                                  (train_labels[i, 11] - 1) / 3.0,
                                  (train_labels[i, 13] - 1) / 5.0,
@@ -326,7 +337,8 @@ def load_lidc(batch_size,
                                  (train_labels[i, 23] - 1) / 4.0])
         mal_label = np.asarray(
             distribution_label(x=[1., 2., 3., 4., 5.], mu=train_labels[i, 25], sig=train_labels[i, 26]))
-
+        ### malignancy label -> this function converts the average malignancy rating from radiologists 
+        ### into a probability distribution
         fin_train_dataset.append(
             [np.expand_dims(train_imgs[i], axis=0), np.expand_dims(train_masks[i], axis=0), attr_label, mal_label,
              counter])
@@ -336,7 +348,7 @@ def load_lidc(batch_size,
     fin_val_dataset = []
     counter = 0
     for i in range(val_imgs.shape[0]):
-        attr_label = np.asarray([(val_labels[i, 9] - 1) / 4.0,
+        attr_label = np.asarray([(val_labels[i, 9] - 1) / 4.0, # subtlety attribute, total possible range = 5−1=45−1=4
                                  (val_labels[i, 11] - 1) / 3.0,
                                  (val_labels[i, 13] - 1) / 5.0,
                                  (val_labels[i, 15] - 1) / 4.0,

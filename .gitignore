@@ -1,0 +1,7 @@
+*.npy
+*.out
+*.pth
+usage_main.txt
+config.json
+__pycache__/
+prototypes/

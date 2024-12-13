@@ -187,4 +187,3 @@ if __name__ == "__main__":
                 val_acc, val_loss))
 
             print("Epoch " + str(ep) + ' ' + '-' * 70)
-

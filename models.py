@@ -17,7 +17,7 @@ class ProtoCapsNet(nn.Module):
         self.numcaps = numcaps
         self.routings = routings
         self.out_dim_caps = out_dim_caps
-        self.numclasses = 5
+        self.numclasses = 5 ### classify input sample into the 5 malignancy levels
         self.threeD = threeD
         self.numProtos = numProtos
 
@@ -57,7 +57,7 @@ class ProtoCapsNet(nn.Module):
                 nn.ReLU(inplace=True),
                 nn.Linear(512, 1024),
                 nn.ReLU(inplace=True),
-                nn.Linear(1024, input_size[0] * input_size[1] * input_size[2]),
+                nn.Linear(1024, input_size[0] * input_size[1] * input_size[2]), ### reconstruction
                 nn.Sigmoid()
             )
 
@@ -66,7 +66,8 @@ class ProtoCapsNet(nn.Module):
             nn.Flatten(),
             nn.Linear(in_features=numcaps * out_dim_caps, out_features=self.numclasses),
             nn.Softmax(dim=-1)
-        )
+        ) ### classification layer for the 5 malignancy levels -> not ordinal!!!
+        ### its the target malignancy
 
         self.relu = nn.ReLU()
 
@@ -103,6 +104,7 @@ class ProtoCapsNet(nn.Module):
             nn.Linear(in_features=out_dim_caps, out_features=1),
             nn.Sigmoid()
         )
+        ### 8 attributes for the 8 nodule properties
 
         # Prototype vectors
         self.protodigis0 = nn.Parameter(torch.rand((5, self.numProtos, out_dim_caps)), requires_grad=True)
@@ -175,6 +177,7 @@ class ProtoCapsNet(nn.Module):
         protoreshaped6 = torch.unsqueeze(self.protodigis6, dim=0)
         protoreshaped7 = torch.unsqueeze(self.protodigis7, dim=0)
 
+        ### Euclidean distance
         dists_0 = (xreshaped[:, :, :, 0, :] - protoreshaped0).pow(2).sum(-1).sqrt()
 
         dists_1 = (xreshaped[:, :, :, 1, :] - protoreshaped1).pow(2).sum(-1).sqrt()
