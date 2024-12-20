@@ -153,7 +153,7 @@ def test_custom(testmodel, data_loader, epoch,
             x = batch["image"].to("cuda", dtype=torch.float)
             y_mask = batch["seg"].to("cuda", dtype=torch.float)
             y_mal=batch["mal"]
-            id_patient.append(batch["id"])
+            id_patient.extend(batch["id"])
 
             _, _, pred_mask, dists_to_protos = testmodel(x)
 
