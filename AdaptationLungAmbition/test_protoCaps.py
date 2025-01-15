@@ -65,7 +65,8 @@ def preprocess_data(df_merged, batch_size, spatial_size=[32, 32, -1], padding=1,
                     "image": img_path,
                     "seg": seg_path,
                     "mal": row["Malignancy"],
-                    "id": row["ID_proteinData"]
+                    "id": row["ID_proteinData"],
+                    "seg_path": seg_path
                 })
     # Define MONAI transforms
     transforms = [
@@ -147,6 +148,7 @@ def test_custom(testmodel, data_loader, epoch,
     y_true_mal = []
     y_pred_mal = []
     id_patient = []
+    seg_path = []
 
     with torch.no_grad():
         for batch in data_loader:
@@ -154,6 +156,7 @@ def test_custom(testmodel, data_loader, epoch,
             y_mask = batch["seg"].to("cuda", dtype=torch.float)
             y_mal=batch["mal"]
             id_patient.extend(batch["id"])
+            seg_path.extend(batch["seg_path"])
 
             _, _, pred_mask, dists_to_protos = testmodel(x)
 
@@ -210,10 +213,10 @@ def test_custom(testmodel, data_loader, epoch,
     # Save confusion matrix as a figure if path_to_save_figs is provided
     if path_to_save_figs:
         # save y_true_mal, y_pred_mal, id_patient
-        df = pd.DataFrame({'ID_proteinData': id_patient, 'y_true_mal': y_true_mal, 'y_pred_mal': y_pred_mal})
+        df = pd.DataFrame({'ID_proteinData': id_patient, 'y_true_mal': y_true_mal, 'y_pred_mal': y_pred_mal, 'seg_path': seg_path})
         os.makedirs(path_to_save_figs, exist_ok=True)
         # save df as csv
-        df.to_csv(os.path.join(path_to_save_figs, f"17dic24_malignancy_predictions_epoch_{epoch}.csv"), index=False)
+        df.to_csv(os.path.join(path_to_save_figs, f"15enero25_malignancy_predictions_epoch_{epoch}.csv"), index=False)
         plt.figure(figsize=(8, 6))
         mal_confusion_matrix = confusion_matrix(df['y_true_mal'], df['y_pred_mal'], labels=[1, 2, 3, 4, 5])
         sns.heatmap(mal_confusion_matrix, annot=True, fmt="d", cmap="Blues", xticklabels=[1, 2, 3, 4, 5],
@@ -254,6 +257,9 @@ if __name__ == "__main__":
     # define a new malignancy column, if Cancer_Status is 0, then malignancy is 1, else 5
     df_merged['Malignancy'] = df_merged['Cancer_Status'].apply(lambda x: 1 if x == 0 else 5)
     print("Total number of malignancy labels:", df_merged.Malignancy.value_counts())
+
+    # read csv file containing nodule bounding box sizes
+    df_seg_dimensions = pd.read_csv('/home/ubuntu/data/LungAmbition/Excel/SEG_bounding_box_dimensions_15enero25.csv')
 
     parser = argparse.ArgumentParser(description="ProtoCaps")
     parser.add_argument('--epochs', default=1000, type=int)
