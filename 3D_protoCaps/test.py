@@ -58,10 +58,10 @@ def test(testmodel, data_loader, arguments):
                                                     np.argmax(pred_mal.cpu().detach().numpy(), axis=1) + 1,
                                                     labels=[1, 2, 3, 4, 5])
             ### the following two lines where added by me:
-            print("Malignancy confusion matrix: ")
-            print(mal_confusion_matrix)
-            print("pred_mal:", pred_mal.cpu().detach().numpy())
-            print("y_mal:", y_mal.cpu().detach().numpy())
+            # print("Malignancy confusion matrix: ")
+            # print(mal_confusion_matrix)
+            # print("pred_mal:", pred_mal.cpu().detach().numpy())
+            # print("y_mal:", y_mal.cpu().detach().numpy())
 
             ### append to pred_label and gold_label
             pred_label.append(np.argmax(pred_mal.cpu().detach().numpy(), axis=1) + 1)

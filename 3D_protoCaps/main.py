@@ -15,6 +15,7 @@ from push import pushprotos
 from train import train_model
 from test import test, test_indepth, test_indepth_attripredCorr, test_show
 
+torch.cuda.empty_cache()
 
 def prototypeLearningStatus(model, unfreeze):
     for protoi in range(len(model.protodigis_list)):
@@ -26,7 +27,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="ProtoCaps")
     parser.add_argument('--epochs', default=1000, type=int)
-    parser.add_argument('--batch_size', default=128, type=int)
+    parser.add_argument('--batch_size', default=4, type=int) ### it was in 128 originally
     parser.add_argument('--lr', default=0.02, type=float,
                         help="Initial learning rate")
     parser.add_argument('--lam_recon', default=0.512, type=float,
@@ -39,8 +40,8 @@ if __name__ == "__main__":
                         help="Prototypes are pushed every [push_step] epoch.")
     parser.add_argument('--split_number', default=0, type=int)
     parser.add_argument('--shareAttrLabels', default=1.0, type=float)
-    parser.add_argument('--threeD', default=False, type=bool)
-    parser.add_argument('--resize_shape', nargs='+', type=int, default=[32,32],  # for 3D experiments:[48, 48, 48]
+    parser.add_argument('--threeD', default=True, type=bool)
+    parser.add_argument('--resize_shape', nargs='+', type=int, default=[48, 48, 48],  # for 3D experiments:[48, 48, 48]
                         help="Size of boxes cropped out of CT volumes as model input")
     parser.add_argument('--train', default=False, type=bool)
     parser.add_argument('--test', default=False, type=bool)
@@ -133,6 +134,9 @@ if __name__ == "__main__":
         best_val_acc = 0.0
         datestr = str(datetime.datetime.now())
         print("this run has datestr " + datestr)
+        ### if os.mkdir("./prototypes/") does not exist, create it
+        if not os.path.exists("./prototypes/"):
+            os.mkdir("./prototypes/")
         protosavedir = "./prototypes/" + str(datestr)
         os.mkdir(protosavedir)
         earlyStopping_counter = 1

@@ -15,8 +15,8 @@ import h5py
 
 
 def resize_data(imgs, masks, labels, out_dims):
-    img_list = [];
-    mask_list = [];
+    img_list = []
+    mask_list = []
     label_list = []
     for i in trange(len(imgs)):
         for j in range(imgs[i].shape[2]):
@@ -396,9 +396,10 @@ def distribution_label(x, mu, sig):
         sig = .05
     d0 = (1. / np.sqrt(2 * torch.pi * sig)) * np.exp(-np.square(x[0] - mu) / (2 * sig)) 
     ### this is a mistake in the code, sigma should be squared in the denominator of the exponential!
-    d1 = (1. / np.sqrt(2 * torch.pi * sig)) * np.exp(-np.square(x[1] - mu) / (2 * sig))
-    d2 = (1. / np.sqrt(2 * torch.pi * sig)) * np.exp(-np.square(x[2] - mu) / (2 * sig))
-    d3 = (1. / np.sqrt(2 * torch.pi * sig)) * np.exp(-np.square(x[3] - mu) / (2 * sig))
-    d4 = (1. / np.sqrt(2 * torch.pi * sig)) * np.exp(-np.square(x[4] - mu) / (2 * sig))
+    ### correcting the mistake for the 3D implementation
+    d1 = (1. / np.sqrt(2 * torch.pi) * sig) * np.exp(-np.square(x[1] - mu) / (2 * np.square(sig)))
+    d2 = (1. / np.sqrt(2 * torch.pi) * sig) * np.exp(-np.square(x[2] - mu) / (2 * np.square(sig)))
+    d3 = (1. / np.sqrt(2 * torch.pi) * sig) * np.exp(-np.square(x[3] - mu) / (2 * np.square(sig)))
+    d4 = (1. / np.sqrt(2 * torch.pi) * sig) * np.exp(-np.square(x[4] - mu) / (2 * np.square(sig)))
 
     return [d0, d1, d2, d3, d4]

@@ -1,6 +1,8 @@
 *.npy
 *.out
 *.pth
+*.h5
+*.png
 usage_main.txt
 config.json
 __pycache__/

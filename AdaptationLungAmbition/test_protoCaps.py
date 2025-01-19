@@ -110,7 +110,7 @@ def preprocess_data(df_merged, batch_size, spatial_size=[32, 32, -1], padding=1,
 
     loader = DataLoader(
         patch_ds,
-        batch_size=batch_size,  # Process 5 patches at a time
+        batch_size=batch_size, 
         num_workers=2,  # Number of worker threads
         pin_memory=torch.cuda.is_available()
     )

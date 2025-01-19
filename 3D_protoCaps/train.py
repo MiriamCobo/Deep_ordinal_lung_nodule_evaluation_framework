@@ -8,6 +8,8 @@ import torch
 import numpy as np
 from sklearn.metrics import confusion_matrix
 from loss import xcaps_loss
+import gc
+import os
 
 
 def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri):
@@ -21,7 +23,9 @@ def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri
     :param idx_with_attri: indices of samples used for attribute training
     :return: [trained model, mal_accuracy, attribute_accuracies]
     """
+    # os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "max_split_size_mb:128"
     trainmodel.train()
+    # print(torch.cuda.memory_summary())
     torch.autograd.set_detect_anomaly(True)
 
     num_attributes = next(iter(data_loader))[2].shape[1]
@@ -29,6 +33,8 @@ def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri
     correct_att = torch.zeros((num_attributes,))
 
     for i, (x, y_mask, y_attributes, y_mal, sampleID) in enumerate(data_loader):
+        gc.collect()
+        torch.cuda.empty_cache()
         x, y_mask, y_attributes, y_mal = x.to("cuda", dtype=torch.float), y_mask.to("cuda", dtype=torch.float), \
             y_attributes.to("cuda", dtype=torch.float), y_mal.to("cuda", dtype=torch.float)
 
