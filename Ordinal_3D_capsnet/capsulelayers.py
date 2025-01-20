@@ -99,13 +99,10 @@ class PrimaryCapsule(nn.Module):
     :return: output tensor, size=[batch, num_caps, dim_caps]
     """
 
-    def __init__(self, in_channels, out_channels, dim_caps, kernel_size, threeD, stride=1, padding=0):
+    def __init__(self, in_channels, out_channels, dim_caps, kernel_size, stride=1, padding=0):
         super(PrimaryCapsule, self).__init__()
         self.dim_caps = dim_caps
-        if threeD:
-            self.conv = nn.Conv3d(in_channels, out_channels, kernel_size=kernel_size, stride=stride, padding=padding)
-        else:
-            self.conv = nn.Conv2d(in_channels, out_channels, kernel_size=kernel_size, stride=stride, padding=padding)
+        self.conv = nn.Conv3d(in_channels, out_channels, kernel_size=kernel_size, stride=stride, padding=padding)
 
     def forward(self, x):
         outputs = self.conv(x)
