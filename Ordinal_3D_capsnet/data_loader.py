@@ -348,7 +348,7 @@ def load_lidc(batch_size,
     fin_val_dataset = []
     counter = 0
     for i in range(val_imgs.shape[0]):
-        attr_label = np.asarray([(val_labels[i, 9] - 1) / 4.0, # subtlety attribute, total possible range = 5−1=45−1=4
+        attr_label = np.asarray([(val_labels[i, 9] - 1) / 4.0, # subtlety attribute, total possible range = 5−1=4
                                  (val_labels[i, 11] - 1) / 3.0,
                                  (val_labels[i, 13] - 1) / 5.0,
                                  (val_labels[i, 15] - 1) / 4.0,

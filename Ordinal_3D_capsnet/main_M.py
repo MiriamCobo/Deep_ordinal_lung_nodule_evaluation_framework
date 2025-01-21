@@ -36,11 +36,21 @@ if __name__ == "__main__":
     if (not args.train and not args.test) or (args.train and args.test):
         raise TypeError(
             "Please specify, whether you want to run the training or testing code by setting the parameter --train=True or --test=True")
-
+    # create from args.path_to_save_csvs subpaths to save data and results
+    if not os.path.exists(args.path_to_save_csvs):
+        os.makedirs(args.path_to_save_csvs)
+    if not os.path.exists(args.path_to_save_csvs + "/Model"):
+        os.makedirs(args.path_to_save_csvs + "/Model")
+    if not os.path.exists(args.path_to_save_csvs + "/Results"):
+        os.makedirs(args.path_to_save_csvs + "/Results")
+    if not os.path.exists(args.path_to_save_csvs + "/Datasets"):
+        os.makedirs(args.path_to_save_csvs + "/Datasets")
+    if not os.path.exists(args.path_to_save_csvs + "/Datasets/LIDC-IDRI"):
+        os.makedirs(args.path_to_save_csvs + "/Datasets/LIDC-IDRI")
     train_loader, val_loader, test_loader = load_lidc(batch_size=args.batch_size,
-                                                      resize_shape=args.resize_shape,
+                                                      resize_shape=args.crop_size,
                                                       splitnumber=args.split_number,
-                                                      path_to_save_csvs=args.path_to_save_csvs)
+                                                      path_to_save_files=args.path_to_save_csvs + "/Datasets/LIDC-IDRI")
 
     numattributes = next(iter(train_loader))[2].shape[1]
     print("#attributes=#caps : " + str(numattributes))

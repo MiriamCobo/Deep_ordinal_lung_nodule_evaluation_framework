@@ -10,7 +10,8 @@ from sklearn.model_selection import train_test_split, StratifiedKFold
 import h5py
 from PIL import Image
 from tqdm import trange
-from scipy.ndimage import zoom
+import os
+import torch
 
 def train_test_val_split_data():
     # dataframes to store data
@@ -164,12 +165,11 @@ def crop_to_nodule(image, mask, centroid, cropout_cube_size=48):
 
     # Compute nodule mask size
     nodule_mask_dims = np.array(mask.nonzero()).ptp(axis=1) + 1  # Dimensions of the nodule's mask
-
+    # ptp (peak-to-peak) calculates the range (max - min) along each dimension (x, y, z), representing the size of the nodule in each dimension.
     # Check if the crop size is large enough
     if np.any(nodule_mask_dims > cropout_cube_size):
-        raise ValueError("The nodule is too large for the crop size.")
+        raise ValueError(f"The nodule is too large for the crop size. Nodule size: {nodule_mask_dims}")
         
-
     # Define cropout borders
     cropout_border = np.array(
         [[0, image.shape[0]], [0, image.shape[1]], [0, image.shape[2]]]
@@ -195,13 +195,98 @@ def crop_to_nodule(image, mask, centroid, cropout_cube_size=48):
 
     return new_img, new_mask
 
-def load_lidc(path_to_save_csvs, splitnumber, batch_size, resize_shape):
-    # read splits and save to csv
-    all_annotations_df, average_annotations_df = train_test_val_split_data()
-    all_annotations_df.to_csv(f"{path_to_save_csvs}/all_annotations_LIDC-IDRI.csv", index=False)
-    average_annotations_df.to_csv(f"{path_to_save_csvs}/average_annotations_LIDC-IDRI.csv", index=False)
+def save_to_h5(data, filename, label_names, mode="w"):
+    """
+    Save data to an HDF5 file with label names.
+
+    Parameters:
+    - data (list of dict): List containing dictionaries with "image", "mask", and "label" keys.
+    - filename (str): Path to the HDF5 file.
+    - label_names (list of str): List of names corresponding to each label.
+    - mode (str): File mode, "w" to create a new file, "a" to append.
+    """
+    # Validate label_names length
+    if len(label_names) != len(data[0]["label"]):
+        raise ValueError(f"Number of label_names ({len(label_names)}) must match label length ({len(data[0]['label'])}).")
+    
+    # Split label names into "label" and "ordinal_malignancy"
+    ordinal_malignancy_name = label_names[-1]
+    label_names = label_names[:-1]
+
+    # Check if the file needs to be created
+    if not os.path.isfile(filename):
+        with h5py.File(filename, mode) as h5f:
+            # Create datasets with flexible dimensions
+            first_item = data[0]
+            img_shape = first_item["image"].shape
+            mask_shape = first_item["mask"].shape
+            label_shape = len(first_item["label"])
+            
+            h5f.create_dataset("img", shape=(0, *img_shape), maxshape=(None, *img_shape),
+                               chunks=(1, *img_shape), dtype=np.int16)
+            h5f.create_dataset("mask", shape=(0, *mask_shape), maxshape=(None, *mask_shape),
+                               chunks=(1, *mask_shape), dtype=np.uint8)
+            h5f.create_dataset("label", shape=(0, label_shape), maxshape=(None, label_shape),
+                               chunks=(1, label_shape), dtype=np.float32)
+            h5f.create_dataset("ordinal_malignancy", shape=(0,), chunks=True, maxshape=(None,), dtype=np.int32)
+            h5f.create_dataset("id", shape=(0,), chunks=True, maxshape=(None,), dtype=np.int64)
+            # Save label names as an attribute
+            h5f.attrs["label_names"] = label_names
+    # Append data to the HDF5 file
+    with h5py.File(filename, "a") as h5f:
+        # Convert data into arrays for easier handling
+        img_data = np.stack([item["image"] for item in data])
+        mask_data = np.stack([item["mask"] for item in data])
+        label_data = np.stack([item["label"] for item in data])
+        label_data = np.stack([item["label"][:-1] for item in data])  # Exclude last label
+        ordinal_malignancy_data = np.stack([item["label"][-1] for item in data])  # Last label
+        id_data = np.stack([item["id"] for item in data])
+        # Resize datasets to accommodate new data
+        h5f["img"].resize(h5f["img"].shape[0] + img_data.shape[0], axis=0)
+        h5f["img"][-img_data.shape[0]:] = img_data
+
+        h5f["mask"].resize(h5f["mask"].shape[0] + mask_data.shape[0], axis=0)
+        h5f["mask"][-mask_data.shape[0]:] = mask_data
+
+        h5f["label"].resize(h5f["label"].shape[0] + label_data.shape[0], axis=0)
+        h5f["label"][-label_data.shape[0]:] = label_data
+
+        h5f["ordinal_malignancy"].resize(h5f["ordinal_malignancy"].shape[0] + ordinal_malignancy_data.shape[0], axis=0)
+        h5f["ordinal_malignancy"][-ordinal_malignancy_data.shape[0]:] = ordinal_malignancy_data
+
+        h5f["id"].resize(h5f["id"].shape[0] + id_data.shape[0], axis=0)
+        h5f["id"][-id_data.shape[0]:] = id_data
+
+def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size):
+    # read splits and save to csv if they do not exist
+    if not os.path.exists(f"{path_to_save_files}/all_annotations_LIDC-IDRI.csv") and not os.path.exists(f"{path_to_save_files}/average_annotations_LIDC-IDRI.csv"):
+        print("Generate train, val, test splits")
+        all_annotations_df, average_annotations_df = train_test_val_split_data()
+        all_annotations_df.to_csv(f"{path_to_save_files}/all_annotations_LIDC-IDRI.csv", index=False)
+        average_annotations_df.to_csv(f"{path_to_save_files}/average_annotations_LIDC-IDRI.csv", index=False)
+    else:
+        print("Load train, val, test splits")
+        all_annotations_df = pd.read_csv(f"{path_to_save_files}/all_annotations_LIDC-IDRI.csv")
+        average_annotations_df = pd.read_csv(f"{path_to_save_files}/average_annotations_LIDC-IDRI.csv")
     # assert splitnumber is between 1-5
     assert 1 <= splitnumber <= 5, "splitnumber must be between 1 and 5"
+    print("Create hdf5 files for split", splitnumber)
+    # create lists to store images before saving to hdf5
+    train_data = []
+    val_data = []
+    test_data = []
+    label_names_list = ["subtlety", "internalStructure", "calcification", "sphericity",
+                                "margin", "lobulation", "spiculation", "texture", "malignancy",
+                                "mean_subtlety", "std_subtlety",
+                                "mean_internalStructure", "std_internalStructure",
+                                "mean_calcification", "std_calcification",
+                                "mean_sphericity", "std_sphericity",
+                                "mean_margin", "std_margin",
+                                "mean_lobulation", "std_lobulation",
+                                "mean_spiculation", "std_spiculation",
+                                "mean_texture", "std_texture",
+                                "mean_malignancy", "std_malignancy", "ordinal_malignancy"]
+
     # Load LIDC-IDRI data and save in the corresponding train, val, test hdf5 files
     scan = pl.query(pl.Scan).all()
     for scan_id, sc in enumerate(scan):
@@ -210,10 +295,16 @@ def load_lidc(path_to_save_csvs, splitnumber, batch_size, resize_shape):
         for nodule_id, nod in enumerate(nodules):
             if 3 <= len(nod) <= 4:  # Filter nodules with 3-4 annotations
                 global_id_0 = (scan_id*1000) + (nodule_id*10)
+                # first check if there is only one row that corresponds to the global_id_0
+                assert len(average_annotations_df[average_annotations_df["global_id_0"] == global_id_0]) == 1, f"There should be only one row for global_id_0 {global_id_0} in average_annotations_df"
+                # Get the row corresponding to the global_id_0
+                row = average_annotations_df[average_annotations_df["global_id_0"] == global_id_0]
                 # get in average_annotations_df the split_{splitnumber} 
-                split = average_annotations_df[average_annotations_df["global_id_0"] == global_id_0][f"split_{splitnumber}"].values[0]
+                split = row[f"split_{splitnumber}"].values[0]
                 if split == "train":
                     for annotation_id, annotation in enumerate(nod):
+                        # save global_id
+                        global_id = (scan_id * 1000) + (nodule_id * 10) + annotation_id
                         # save all annotations in train
                         mask = nod[annotation_id].boolean_mask()
                         bbox = nod[annotation_id].bbox()
@@ -221,6 +312,126 @@ def load_lidc(path_to_save_csvs, splitnumber, batch_size, resize_shape):
                         centroid = nod[annotation_id].centroid.astype(int)
                         entire_mask = np.zeros_like(vol)
                         entire_mask[bbox] = mask
+                        # crop volume to the nodule
+                        new_img, new_mask = crop_to_nodule(vol, entire_mask, centroid, crop_size)
+
+                        # Prepare label data
+                        labels = [
+                            getattr(annotation, key) for key in [
+                                "subtlety", "internalStructure", "calcification", "sphericity",
+                                "margin", "lobulation", "spiculation", "texture", "malignancy"
+                            ]
+                        ]
+                        labels.extend(row.iloc[0, 4:].values.tolist())  # Include mean and std from average_annotations_df
+                        print(f"Labels: {labels}")
+                        train_data.append({"image": new_img, "mask": new_mask, "label": labels, "id": global_id})
+                        # save to hdf5
+                        save_to_h5(train_data, f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
                 else:
                     # save only annotation_id = 0
                     mask= nod[0].boolean_mask()
+                    bbox = nod[0].bbox()
+                    vol = nod[0].scan.to_volume()
+                    centroid = nod[0].centroid.astype(int)
+                    entire_mask = np.zeros_like(vol)
+                    entire_mask[bbox] = mask
+                    # crop volume to the nodule
+                    new_img, new_mask = crop_to_nodule(vol, entire_mask, centroid, crop_size)
+                    if split=="val":
+                        # save in val
+                        labels = [
+                            getattr(annotation, key) for key in [
+                                "subtlety", "internalStructure", "calcification", "sphericity",
+                                "margin", "lobulation", "spiculation", "texture", "malignancy"
+                            ]
+                        ]
+                        labels.extend(row.iloc[0, 4:].values.tolist())
+                        val_data.append({"image": new_img, "mask": new_mask, "label": labels, "id": global_id_0})
+                        # save to hdf5
+                        save_to_h5(val_data, f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+                    else:
+                        # save in test
+                        labels = [
+                            getattr(annotation, key) for key in [
+                                "subtlety", "internalStructure", "calcification", "sphericity",
+                                "margin", "lobulation", "spiculation", "texture", "malignancy"
+                            ]
+                        ]
+                        labels.extend(row.iloc[0, 4:].values.tolist())
+                        test_data.append({"image": new_img, "mask": new_mask, "label": labels, "id": global_id_0})
+                        # save to hdf5
+                        save_to_h5(test_data, f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+
+def normalize_attribute_labels(labels):
+    """
+    Normalize attribute labels to the range [0, 1].
+    
+    Args:
+        labels (np.ndarray): Array of raw labels for a single sample.
+        
+    Returns:
+        np.ndarray: Normalized attribute labels.
+    """
+    return np.asarray([
+        (labels[9] - 1) / 4.0,
+        (labels[11] - 1) / 3.0,
+        (labels[13] - 1) / 5.0,
+        (labels[15] - 1) / 4.0,
+        (labels[17] - 1) / 4.0,
+        (labels[19] - 1) / 4.0,
+        (labels[21] - 1) / 4.0,
+        (labels[23] - 1) / 4.0
+    ])
+
+def load_h5_data(filepath, normalize_labels_func):
+    """
+    Load and process HDF5 data from a given filepath.
+
+    Args:
+    - filepath (str): Path to the HDF5 file.
+    - normalize_labels_func (callable): Function to normalize attribute labels.
+
+    Returns:
+    - list: Processed dataset ready for DataLoader.
+    """
+    with h5py.File(filepath, "r") as h5f:
+        img_data = np.array(h5f['img'])
+        mask_data = np.array(h5f['mask'])
+        attr_labels = np.array(h5f['label'])
+        mal_labels = np.array(h5f['ordinal_malignancy'])
+        ids = np.array(h5f['id'])
+    
+    # Process data into a list of tuples
+    dataset = [
+        (img_data[i], mask_data[i], normalize_labels_func(attr_labels[i]), mal_labels[i], ids[i])
+        for i in range(img_data.shape[0])
+    ]
+    return dataset
+
+def load_lidc(batch_size, resize_shape, splitnumber, path_to_save_files):
+    # first check if h5 files exist
+    if not (os.path.isfile(f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}.h5") 
+        and os.path.isfile(f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}.h5") and os.path.isfile(f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}.h5")):
+        # generate the dataset
+        print("Generating dataset...")
+        generate_dataset_train_test_val(path_to_save_files, splitnumber, resize_shape)
+        print("Dataset generated.")
+    # Load datasets
+    train_dataset = load_h5_data(
+        filepath=f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}.h5",
+        normalize_labels_func=normalize_attribute_labels
+    )
+    val_dataset = load_h5_data(
+        filepath=f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}.h5",
+        normalize_labels_func=normalize_attribute_labels
+    )
+    test_dataset = load_h5_data(
+        filepath=f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}.h5",
+        normalize_labels_func=normalize_attribute_labels
+    )
+    # Create DataLoaders
+    train_loader = torch.utils.data.DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
+    val_loader = torch.utils.data.DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
+    test_loader = torch.utils.data.DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
+
+    return train_loader, val_loader, test_loader
