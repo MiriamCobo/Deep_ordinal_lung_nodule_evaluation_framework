@@ -70,7 +70,7 @@ def train_test_val_split_data():
                     global_id_0 = (scan_id*1000) + (nodule_id*10)
 
                     # Concatenate individual annotation data into all_annotations_df
-                    all_annotations_df = pd.concat([all_annotations_df, pd.DataFrame([{
+                    all_annotations_df = pd.concat([all_annotations_df if not all_annotations_df.empty else None, pd.DataFrame([{
                         "global_id": global_id,
                         "global_id_0": global_id_0,
                         "scan_id": scan_id,
@@ -99,7 +99,7 @@ def train_test_val_split_data():
                 n_annotations = len(nod)
 
                 # Concatenate nodule-level aggregated data into average_annotations_df
-                average_annotations_df = pd.concat([average_annotations_df, pd.DataFrame([{
+                average_annotations_df = pd.concat([average_annotations_df if not average_annotations_df.empty else None, pd.DataFrame([{
                     "global_id_0": global_id_0,
                     "scan_id": scan_id,
                     "nodule_id": nodule_id,
@@ -114,7 +114,7 @@ def train_test_val_split_data():
         lambda x: 0 if x < 2.5 else 1 if 2.5 <= x <= 3.5 else 2)
     # create 5 fold cross validation based on ordinal_malignancy for stratification
     # Initialize StratifiedKFold for 5-fold cross-validation
-    skf = StratifiedKFold(n_splits=5, shuffle=False, random_state=1)
+    skf = StratifiedKFold(n_splits=5, shuffle=False)
     # Create columns for splits
     for fold, (train_idx, test_idx) in enumerate(
         skf.split(average_annotations_df, average_annotations_df["ordinal_malignancy"])
@@ -143,6 +143,12 @@ def train_test_val_split_data():
 
     # Return or save the resulting DataFrame
     return all_annotations_df, average_annotations_df
+
+def scale_intensity_range(image, a_min, a_max, b_min, b_max, clip=True):
+    image = (image - a_min) / (a_max - a_min) * (b_max - b_min) + b_min
+    if clip:
+        image = np.clip(image, b_min, b_max)
+    return image
 
 def crop_to_nodule(image, mask, centroid, cropout_cube_size=48):
     """
@@ -312,6 +318,7 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size):
                         centroid = nod[annotation_id].centroid.astype(int)
                         entire_mask = np.zeros_like(vol)
                         entire_mask[bbox] = mask
+                        vol = scale_intensity_range(vol, -1000, 400, 0, 1, clip=True)
                         # crop volume to the nodule
                         new_img, new_mask = crop_to_nodule(vol, entire_mask, centroid, crop_size)
 
@@ -335,6 +342,7 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size):
                     centroid = nod[0].centroid.astype(int)
                     entire_mask = np.zeros_like(vol)
                     entire_mask[bbox] = mask
+                    vol = scale_intensity_range(vol, -1000, 400, 0, 1, clip=True)
                     # crop volume to the nodule
                     new_img, new_mask = crop_to_nodule(vol, entire_mask, centroid, crop_size)
                     if split=="val":
