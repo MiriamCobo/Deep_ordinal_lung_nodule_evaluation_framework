@@ -265,15 +265,17 @@ def save_to_h5(data, filename, label_names, mode="w"):
 
 def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size):
     # read splits and save to csv if they do not exist
-    if not os.path.exists(f"{path_to_save_files}/all_annotations_LIDC-IDRI.csv") and not os.path.exists(f"{path_to_save_files}/average_annotations_LIDC-IDRI.csv"):
+    if not os.path.exists(os.path.join(path_to_save_files, "all_annotations_LIDC-IDRI.csv")) and not os.path.exists(os.path.join(path_to_save_files, "average_annotations_LIDC-IDRI.csv")):
         print("Generate train, val, test splits")
+        os.makedirs(path_to_save_files, exist_ok=True)
         all_annotations_df, average_annotations_df = train_test_val_split_data()
-        all_annotations_df.to_csv(f"{path_to_save_files}/all_annotations_LIDC-IDRI.csv", index=False)
-        average_annotations_df.to_csv(f"{path_to_save_files}/average_annotations_LIDC-IDRI.csv", index=False)
+        print("Saving to", os.path.join(path_to_save_files, "all_annotations_LIDC-IDRI.csv"))
+        all_annotations_df.to_csv(os.path.join(path_to_save_files, "all_annotations_LIDC-IDRI.csv"), index=False)
+        average_annotations_df.to_csv(os.path.join(path_to_save_files, "average_annotations_LIDC-IDRI.csv"), index=False)
     else:
         print("Load train, val, test splits")
-        all_annotations_df = pd.read_csv(f"{path_to_save_files}/all_annotations_LIDC-IDRI.csv")
-        average_annotations_df = pd.read_csv(f"{path_to_save_files}/average_annotations_LIDC-IDRI.csv")
+        all_annotations_df = pd.read_csv(os.path.join(path_to_save_files, "all_annotations_LIDC-IDRI.csv"))
+        average_annotations_df = pd.read_csv(os.path.join(path_to_save_files, "average_annotations_LIDC-IDRI.csv"))
     # assert splitnumber is between 1-5
     assert 1 <= splitnumber <= 5, "splitnumber must be between 1 and 5"
     print("Create hdf5 files for split", splitnumber)
@@ -416,7 +418,7 @@ def load_h5_data(filepath, normalize_labels_func):
     ]
     return dataset
 
-def load_lidc(batch_size, resize_shape, splitnumber, path_to_save_files):
+def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber):
     # first check if h5 files exist
     if not (os.path.isfile(f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}.h5") 
         and os.path.isfile(f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}.h5") and os.path.isfile(f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}.h5")):

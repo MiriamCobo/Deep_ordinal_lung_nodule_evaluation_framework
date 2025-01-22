@@ -18,4 +18,6 @@ with open(f"{path_to_save_LIDC_IDRI}/prueba.txt", "w") as f:
 splitnumber = 1
 batch_size = 4
 crop_size = 48
-train_loader, val_loader, test_loader = load_lidc(path_to_save_LIDC_IDRI, splitnumber, batch_size, crop_size)
+
+train_loader, val_loader, test_loader = load_lidc(path_to_save_files=path_to_save_LIDC_IDRI, 
+                                                  splitnumber=splitnumber, batch_size=batch_size, resize_shape=crop_size)
