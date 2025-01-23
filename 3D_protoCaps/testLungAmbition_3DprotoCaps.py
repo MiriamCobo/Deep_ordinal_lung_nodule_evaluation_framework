@@ -31,6 +31,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import sys
 import ast
+from load_LungAmbition_test_data import load_lungAmbition
 # from test import test, test_indepth, test_indepth_attripredCorr, test_show
 
 # Set working directory
@@ -40,61 +41,6 @@ sys.path.append(data_directory)
 
 # Check the current working directory
 print("Current Working Directory:", os.getcwd())
-
-def preprocess_data(df_merged, batch_size, spatial_size=[48, 48, 48], padding=[1, 1, 1], shuffle=False):
-    """
-    Load and preprocess nrrd data and corresponding masks from folders using MONAI.
-    
-    Parameters:
-    - df_merged: DataFrame containing paths to images and masks.
-    - spatial_size: Tuple (height, width, depth) to resize in 3D.
-    - padding: Number of pixels for bounding box padding.
-    - pad_depth: Boolean flag to decide padding along depth (z-axis).
-    
-    Returns:
-    - processed_data: Dictionary with resized images, masks, and IDs.
-    """
-    data_list = []
-
-    for _, row in df_merged.iterrows():
-        if len(row['SEG_Files']) > 0:
-            img_path = row['NRRD_File'].replace('tenerife/', '')
-            for seg_file in row['SEG_Files']:
-                seg_path = seg_file.replace('tenerife/', '')
-                data_list.append({
-                    "image": img_path,
-                    "seg": seg_path,
-                    "mal": row["Malignancy"],
-                    "id": row["ID_proteinData"],
-                    "seg_path": seg_path
-                })
-    # Define MONAI transforms
-    transforms = [
-        LoadImaged(keys=["image", "seg"]),
-        EnsureChannelFirstd(keys=["image", "seg"]),
-        Rotate90d(keys=["image", "seg"], k=3, spatial_axes=(0, 1)),
-        Flipd(keys=["image", "seg"], spatial_axis=1),
-        CropForegroundd(keys=["image", "seg"], source_key="seg", k_divisible=1, margin=padding),
-        ScaleIntensityRanged(keys=["image"], a_min=-1400, a_max=400, b_min=0.0, b_max=1.0, clip=True),
-        Resized(keys=["image", "seg"], spatial_size=spatial_size)
-    ]
-
-    # Create a dataset and loader for 3D preprocessing
-    # dataset = Dataset(data=data_list, transform=transforms)
-    # loader = DataLoader(dataset, batch_size=1, shuffle=False)
-
-    # for 3D preprocessing
-    ds = Dataset(data=data_list, transform=transforms)
-
-    loader = DataLoader(
-        ds,
-        batch_size=batch_size, 
-        num_workers=2,  # Number of worker threads
-        pin_memory=torch.cuda.is_available(),
-        shuffle=shuffle
-    )
-    
-    return loader
 
 def unravel_index(index, shape):
     out = []
@@ -195,7 +141,7 @@ def test_custom(testmodel, data_loader, epoch,
         df = pd.DataFrame({'ID_proteinData': id_patient, 'y_true_mal': y_true_mal, 'y_pred_mal': y_pred_mal, 'seg_path': seg_path})
         os.makedirs(path_to_save_figs, exist_ok=True)
         # save df as csv
-        df.to_csv(os.path.join(path_to_save_figs, f"ThirdRun_21enero25_malignancy_predictions_epoch_{epoch}.csv"), index=False)
+        df.to_csv(os.path.join(path_to_save_figs, f"CorrectSizesRun_22enero25_malignancy_predictions_epoch_{epoch}.csv"), index=False)
         plt.figure(figsize=(8, 6))
         mal_confusion_matrix = confusion_matrix(df['y_true_mal'], df['y_pred_mal'], labels=[1, 2, 3, 4, 5])
         sns.heatmap(mal_confusion_matrix, annot=True, fmt="d", cmap="Blues", xticklabels=[1, 2, 3, 4, 5],
@@ -203,7 +149,7 @@ def test_custom(testmodel, data_loader, epoch,
         plt.xlabel("Predicted Malignancy")
         plt.ylabel("True Malignancy")
         plt.title(f"Malignancy Confusion Matrix Lung Ambition - Epoch {epoch}")
-        plt.savefig(os.path.join(path_to_save_figs, f"ThirdRun_malignancy_confusion_epoch_{epoch}.png"))
+        plt.savefig(os.path.join(path_to_save_figs, f"CorrectSizesRun_22_malignancy_confusion_epoch_{epoch}.png"))
         plt.close()
 
 
@@ -272,7 +218,7 @@ if __name__ == "__main__":
         raise TypeError(
             "Please specify, whether you want to run the training or testing code by setting the parameter --train=True or --test=True")
 
-    test_loader = preprocess_data(df_merged, batch_size=args.batch_size, padding=[4, 4, 4], shuffle=False)
+    test_loader = load_lungAmbition(df_merged, batch_size=args.batch_size, shuffle=False)
 
     if args.test:
         if args.model_path == None:
