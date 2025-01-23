@@ -12,12 +12,11 @@ path_to_save_LIDC_IDRI = os.path.join(path_to_save_files, "Datasets", "LIDC-IDRI
 if not os.path.exists(path_to_save_LIDC_IDRI):
         os.makedirs(path_to_save_LIDC_IDRI)
 
-# save a dummy file prueba.txt to check if the path is correct
-with open(f"{path_to_save_LIDC_IDRI}/prueba.txt", "w") as f:
-    f.write("Hello, World!")
 splitnumber = 1
 batch_size = 4
 crop_size = 48
+margin_too_big_size = 2
 
 train_loader, val_loader, test_loader = load_lidc(path_to_save_files=path_to_save_LIDC_IDRI, 
-                                                  splitnumber=splitnumber, batch_size=batch_size, resize_shape=crop_size)
+                                                  splitnumber=splitnumber, batch_size=batch_size, resize_shape=crop_size,
+                                                  margin_too_big_size=margin_too_big_size)

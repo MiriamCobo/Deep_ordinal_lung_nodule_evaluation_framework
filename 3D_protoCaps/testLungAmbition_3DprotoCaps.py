@@ -32,6 +32,7 @@ import seaborn as sns
 import sys
 import ast
 from load_LungAmbition_test_data import load_lungAmbition
+from loss import xcaps_loss
 # from test import test, test_indepth, test_indepth_attripredCorr, test_show
 
 # Set working directory
@@ -48,6 +49,96 @@ def unravel_index(index, shape):
         out.append((index % dim).item())
         index = index // dim
     return tuple(reversed(out))
+
+def test_only_model_custom(testmodel, data_loader, arguments):
+    """
+    Test model
+    :param testmodel: model to be tested
+    :param data_loader: data_loader used for testing
+    :param arguments: parser arguments
+    :return: [tested model, mal_accuracy, attribute_accuracies]
+    """
+    testmodel.eval()
+    test_loss_total = 0
+    correct_mal = 0
+    ### # save predictions
+    y_true_mal = []
+    y_pred_mal = []
+    id_patient = []
+    seg_path = []
+
+    with torch.no_grad():
+        for batch in data_loader:
+            x = batch["image"].to("cuda", dtype=torch.float)
+            y_mask = batch["seg"].to("cuda", dtype=torch.float)
+            y_mal=batch["mal"]
+            sampleID=batch["id"]
+            id_patient.extend(batch["id"])
+            seg_path.extend(batch["seg_path"])
+            pred_mal, pred_attr, x_recon, dists_to_protos = testmodel(x)
+            # pred_mal = torch.squeeze(pred_mal)
+
+            # loss, L_pred, L_recon, L_attr, L_cluster, L_sep = xcaps_loss(y_mal, pred_mal, y_mask, x_recon,
+            #                                                              arguments.lam_recon, y_attributes,
+            #                                                              pred_attr,
+            #                                                              1.0, epoch=0,
+            #                                                              dists_to_protos=dists_to_protos,
+            #                                                              sample_id=sampleID,
+            #                                                              idx_with_attri=sampleID,
+            #                                                              max_dist=testmodel.out_dim_caps,
+            #                                                              arguments=arguments)
+            # test_loss_total += loss.item() * x.size(0)
+
+            # if len(pred_mal.shape) < 2:
+            #     pred_mal = torch.unsqueeze(pred_mal, 0)
+            pred_mal=np.argmax(pred_mal.cpu().detach().numpy(), axis=1) + 1
+            mal_confusion_matrix = confusion_matrix(y_mal.cpu().detach().numpy(),
+                                                    pred_mal,
+                                                    labels=[1, 2, 3, 4, 5])
+            ## the following two lines where added by me:
+            print("Malignancy confusion matrix: ")
+            print(mal_confusion_matrix)
+            print("pred_mal:", pred_mal)
+            print("y_mal:", y_mal.cpu().detach().numpy())
+
+            ### append to pred_label and gold_label
+            y_true_mal.extend(y_mal.cpu().detach().numpy())
+            y_pred_mal.extend(pred_mal)
+
+            mal_correct_within_one = sum(np.diagonal(mal_confusion_matrix, offset=0)) + \
+                                     sum(np.diagonal(mal_confusion_matrix, offset=1)) + \
+                                     sum(np.diagonal(mal_confusion_matrix, offset=-1))
+            correct_mal += mal_correct_within_one
+
+    # ### calculate global confusion matrix with pred_label and gold_label
+    # y_true_mal = np.concatenate(y_true_mal)
+    # y_pred_mal = np.concatenate(y_pred_mal)
+    # global_confusion_matrix = confusion_matrix(y_true_mal, y_pred_mal, labels=[1, 2, 3, 4, 5])
+    # # Create the plot
+    # plt.figure(figsize=(8, 6))
+    # plt.imshow(global_confusion_matrix, interpolation='nearest', cmap='Blues')
+    # plt.colorbar()
+
+    # # Add labels and title
+    # plt.xlabel("Predicted")
+    # plt.ylabel("True")
+    # plt.title("Global Confusion Matrix")
+
+    # # Add text annotations for each cell
+    # threshold = global_confusion_matrix.max() / 2.0
+    # for i in range(global_confusion_matrix.shape[0]):
+    #     for j in range(global_confusion_matrix.shape[1]):
+    #         color = "white" if global_confusion_matrix[i, j] > threshold else "black"
+    #         plt.text(j, i, format(global_confusion_matrix[i, j], 'd'),
+    #                 ha="center", va="center", color=color)
+
+    # # Configure axis ticks
+    # plt.xticks(ticks=np.arange(len([1, 2, 3, 4, 5])), labels=[1, 2, 3, 4, 5])
+    # plt.yticks(ticks=np.arange(len([1, 2, 3, 4, 5])), labels=[1, 2, 3, 4, 5])
+
+    # # Save the plot
+    # plt.savefig("test_model_global_confusion_matrix_LungAmbition.png")
+    return correct_mal / len(data_loader.dataset)
 
 
 def test_custom(testmodel, data_loader, epoch,
@@ -152,9 +243,6 @@ def test_custom(testmodel, data_loader, epoch,
         plt.savefig(os.path.join(path_to_save_figs, f"CorrectSizesRun_22_malignancy_confusion_epoch_{epoch}.png"))
         plt.close()
 
-
-
-
     # Return results using the total sample count
     return (correct_mal / total_samples, dc_score / total_samples)
 
@@ -228,13 +316,16 @@ if __name__ == "__main__":
         path = args.model_path
         model = torch.load(path)
 
+        
+        test_acc = test_only_model_custom(testmodel=model, data_loader=test_loader, arguments=args)
         malignancy_acc, dice_score = test_custom(testmodel=model,
                                                        data_loader=test_loader,
                                                        epoch=args.epoch,
                                                        prototypefoldername=path.split("_")[0],
                                                        path_to_save_figs="/home/ubuntu/data/protoCapsExtension/Original_ProtoCaps_lidc-idri/ResultsLungAmbition")
-        print(f"Malignancy Accuracy: {malignancy_acc:.3f}")
-        print(f"Dice Score: {dice_score:.3f}")
+        print(f"Malignancy Accuracy (with prototypes): {malignancy_acc:.3f}")
+        print(f"Dice Score (with prototypes): {dice_score:.3f}")
+        print(f"Test Accuracy (only model): {test_acc:.3f}")
 
         # test_show(testmodel=model, data_loader=test_loader,
         #                            epoch=args.epoch,

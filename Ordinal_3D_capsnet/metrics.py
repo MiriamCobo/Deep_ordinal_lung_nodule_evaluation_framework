@@ -101,12 +101,16 @@ def calculate_metrics(y_true, y_pred):
     uoc_index_values = uoc_index(y_true_classes, y_pred_classes)
     usual_metrics= {"accuracy": accuracy, "balanced_accuracy": balanced_accuracy, "mae": mae, "uoc_index": uoc_index_values}
     # for clinical applicability calculate precision, recall
-    # first conservative strategy on negative class and aggresive strategy on positive class
+    # first all betas equal to 1
+    beta_pre_1 = {-1: 1, 0: 1, 1: 1}
+    beta_rec_1 = {-1: 1, 0: 1, 1: 1}
+    results_1 = calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre_1, beta_rec_1)
+    # second conservative strategy on negative class and aggresive strategy on positive class
     beta_pre_c_a = {-1: 2, 0: 1, 1: 1}
     beta_rec_c_a = {-1: 1, 0: 1, 1: 2}
     results_c_a = calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre_c_a, beta_rec_c_a)
-    # second aggresive strategy on both negative and positive class
+    # third aggresive strategy on both negative and positive class
     beta_pre_a_a = {-1: 2, 0: 1, 1: 2}
     beta_rec_a_a = {-1: 1, 0: 1, 1: 1}
     results_a_a = calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre_a_a, beta_rec_a_a)
-    return usual_metrics, results_c_a, results_a_a
+    return usual_metrics, results_1, results_c_a, results_a_a

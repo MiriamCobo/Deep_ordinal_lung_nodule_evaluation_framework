@@ -12,6 +12,7 @@ from PIL import Image
 from tqdm import trange
 import os
 import torch
+from scipy.ndimage import zoom
 
 def train_test_val_split_data():
     # dataframes to store data
@@ -150,7 +151,7 @@ def scale_intensity_range(image, a_min, a_max, b_min, b_max, clip=True):
         image = np.clip(image, b_min, b_max)
     return image
 
-def crop_to_nodule(image, mask, centroid, cropout_cube_size=48):
+def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_size=2):
     """
     Crops a cube around the nodule from the given image and mask.
 
@@ -158,6 +159,7 @@ def crop_to_nodule(image, mask, centroid, cropout_cube_size=48):
     - image (np.ndarray): 3D volume of the scan.
     - mask (np.ndarray): 3D binary mask of the nodule.
     - cropout_cube_size (int): Size of the cubic crop. Default is 48.
+    - margin_too_big_size (int): Margin to add to the bounding box when the nodule is too large. Default is 2.
 
     Returns:
     - new_img (np.ndarray): Cropped image volume.
@@ -167,37 +169,61 @@ def crop_to_nodule(image, mask, centroid, cropout_cube_size=48):
 
     # Calculate centroid from the mask
     if np.sum(mask) == 0:
-        raise ValueError("The mask is empty. Cannot calculate centroid for an empty mask.")
+        raise ValueError("The mask is empty.")
 
     # Compute nodule mask size
     nodule_mask_dims = np.array(mask.nonzero()).ptp(axis=1) + 1  # Dimensions of the nodule's mask
     # ptp (peak-to-peak) calculates the range (max - min) along each dimension (x, y, z), representing the size of the nodule in each dimension.
     # Check if the crop size is large enough
     if np.any(nodule_mask_dims > cropout_cube_size):
-        raise ValueError(f"The nodule is too large for the crop size. Nodule size: {nodule_mask_dims}")
-        
-    # Define cropout borders
-    cropout_border = np.array(
-        [[0, image.shape[0]], [0, image.shape[1]], [0, image.shape[2]]]
-    )
-    for d in range(3):
-        if int(centroid[d] - cropout_cube_size_half) < 0 or int(
-                centroid[d] + cropout_cube_size_half) > image.shape[d]:
-            if int(centroid[d] - cropout_cube_size_half) < 0:
-                cropout_border[d, 1] = cropout_cube_size
-            else:
-                cropout_border[d, 0] = image.shape[d] - cropout_cube_size
-        else:
-            cropout_border[d, 0] = int(centroid[d] - cropout_cube_size_half)
-            cropout_border[d, 1] = int(centroid[d] + cropout_cube_size_half)
+        mask_coords = np.array(np.where(mask > 0))  # Coordinates of non-zero elements
+        min_coords = mask_coords.min(axis=1) + margin_too_big_size  # Minimum coordinates along each dimension
+        max_coords = mask_coords.max(axis=1) + 1 + margin_too_big_size # Maximum coordinates along each dimension, +1 to include en index
 
-    # Crop out the volume and mask
-    new_img = image[cropout_border[0, 0]:cropout_border[0, 1],
-                    cropout_border[1, 0]:cropout_border[1, 1],
-                    cropout_border[2, 0]:cropout_border[2, 1]]
-    new_mask = mask[cropout_border[0, 0]:cropout_border[0, 1],
-                    cropout_border[1, 0]:cropout_border[1, 1],
-                    cropout_border[2, 0]:cropout_border[2, 1]]
+        # Ensure the bounding box stays within image limits
+        min_coords = np.maximum(min_coords, 0)  # Clip to ensure >= 0
+        max_coords = np.minimum(max_coords, np.array(image.shape))  # Clip to ensure <= image.shape
+
+
+        # Crop the image and mask to the bounding box
+        cropped_img = image[min_coords[0]:max_coords[0], min_coords[1]:max_coords[1], min_coords[2]:max_coords[2]]
+        cropped_mask = mask[min_coords[0]:max_coords[0], min_coords[1]:max_coords[1], min_coords[2]:max_coords[2]]
+
+        # Calculate the scaling factors to resize to the target size
+        crop_shape = cropped_img.shape
+        zoom_factors = (
+            cropout_cube_size / crop_shape[0],
+            cropout_cube_size / crop_shape[1],
+            cropout_cube_size / crop_shape[2],
+        )
+        print("zoom_factors", zoom_factors)
+        # Resize the cropped image and mask
+        new_img = zoom(cropped_img, zoom_factors, order=3)  # Cubic interpolation for image
+        new_mask = zoom(cropped_mask, zoom_factors, order=0)  # Nearest-neighbor interpolation for mask
+    else:
+        # Define cropout borders
+        cropout_border = np.array(
+            [[0, image.shape[0]], [0, image.shape[1]], [0, image.shape[2]]]
+        )
+        for d in range(3):
+            if int(centroid[d] - cropout_cube_size_half) < 0 or int(
+                    centroid[d] + cropout_cube_size_half) > image.shape[d]:
+                # check in case it is out of the limits of the image
+                if int(centroid[d] - cropout_cube_size_half) < 0:
+                    cropout_border[d, 1] = cropout_cube_size
+                else:
+                    cropout_border[d, 0] = image.shape[d] - cropout_cube_size
+            else:
+                cropout_border[d, 0] = int(centroid[d] - cropout_cube_size_half)
+                cropout_border[d, 1] = int(centroid[d] + cropout_cube_size_half)
+
+        # Crop out the volume and mask
+        new_img = image[cropout_border[0, 0]:cropout_border[0, 1],
+                        cropout_border[1, 0]:cropout_border[1, 1],
+                        cropout_border[2, 0]:cropout_border[2, 1]]
+        new_mask = mask[cropout_border[0, 0]:cropout_border[0, 1],
+                        cropout_border[1, 0]:cropout_border[1, 1],
+                        cropout_border[2, 0]:cropout_border[2, 1]]
 
     return new_img, new_mask
 
@@ -211,41 +237,32 @@ def save_to_h5(data, filename, label_names, mode="w"):
     - label_names (list of str): List of names corresponding to each label.
     - mode (str): File mode, "w" to create a new file, "a" to append.
     """
-    # Validate label_names length
-    if len(label_names) != len(data[0]["label"]):
-        raise ValueError(f"Number of label_names ({len(label_names)}) must match label length ({len(data[0]['label'])}).")
-    
-    # Split label names into "label" and "ordinal_malignancy"
-    ordinal_malignancy_name = label_names[-1]
-    label_names = label_names[:-1]
+    first_item = data[0]
+    img_shape = first_item["image"].shape
+    mask_shape = first_item["mask"].shape
+    label_shape = len(first_item["label"])
 
     # Check if the file needs to be created
     if not os.path.isfile(filename):
         with h5py.File(filename, mode) as h5f:
             # Create datasets with flexible dimensions
-            first_item = data[0]
-            img_shape = first_item["image"].shape
-            mask_shape = first_item["mask"].shape
-            label_shape = len(first_item["label"])
-            
             h5f.create_dataset("img", shape=(0, *img_shape), maxshape=(None, *img_shape),
-                               chunks=(1, *img_shape), dtype=np.int16)
+                                chunks=(1, *img_shape), dtype=np.int16)
             h5f.create_dataset("mask", shape=(0, *mask_shape), maxshape=(None, *mask_shape),
-                               chunks=(1, *mask_shape), dtype=np.uint8)
+                                chunks=(1, *mask_shape), dtype=np.uint8)
             h5f.create_dataset("label", shape=(0, label_shape), maxshape=(None, label_shape),
-                               chunks=(1, label_shape), dtype=np.float32)
-            h5f.create_dataset("ordinal_malignancy", shape=(0,), chunks=True, maxshape=(None,), dtype=np.int32)
-            h5f.create_dataset("id", shape=(0,), chunks=True, maxshape=(None,), dtype=np.int64)
+                                chunks=(1, label_shape), dtype=np.float32)
+            h5f.create_dataset("ordinal_malignancy", shape=(0,1), chunks=True, maxshape=(None,1), dtype=np.int32)
+            h5f.create_dataset("id", shape=(0,1), chunks=True, maxshape=(None,1), dtype=np.int64)
             # Save label names as an attribute
-            h5f.attrs["label_names"] = label_names
+            h5f.attrs["label_names"] = np.array(label_names, dtype="S")
     # Append data to the HDF5 file
     with h5py.File(filename, "a") as h5f:
-        # Convert data into arrays for easier handling
+        # allocate as numpy arrays
         img_data = np.stack([item["image"] for item in data])
         mask_data = np.stack([item["mask"] for item in data])
         label_data = np.stack([item["label"] for item in data])
-        label_data = np.stack([item["label"][:-1] for item in data])  # Exclude last label
-        ordinal_malignancy_data = np.stack([item["label"][-1] for item in data])  # Last label
+        ordinal_malignancy_data = np.stack([item["ordinal_malignancy"] for item in data])
         id_data = np.stack([item["id"] for item in data])
         # Resize datasets to accommodate new data
         h5f["img"].resize(h5f["img"].shape[0] + img_data.shape[0], axis=0)
@@ -263,7 +280,7 @@ def save_to_h5(data, filename, label_names, mode="w"):
         h5f["id"].resize(h5f["id"].shape[0] + id_data.shape[0], axis=0)
         h5f["id"][-id_data.shape[0]:] = id_data
 
-def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size):
+def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, margin_too_big_size):
     # read splits and save to csv if they do not exist
     if not os.path.exists(os.path.join(path_to_save_files, "all_annotations_LIDC-IDRI.csv")) and not os.path.exists(os.path.join(path_to_save_files, "average_annotations_LIDC-IDRI.csv")):
         print("Generate train, val, test splits")
@@ -283,17 +300,14 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size):
     train_data = []
     val_data = []
     test_data = []
-    label_names_list = ["subtlety", "internalStructure", "calcification", "sphericity",
-                                "margin", "lobulation", "spiculation", "texture", "malignancy",
-                                "mean_subtlety", "std_subtlety",
-                                "mean_internalStructure", "std_internalStructure",
-                                "mean_calcification", "std_calcification",
-                                "mean_sphericity", "std_sphericity",
-                                "mean_margin", "std_margin",
-                                "mean_lobulation", "std_lobulation",
-                                "mean_spiculation", "std_spiculation",
-                                "mean_texture", "std_texture",
-                                "mean_malignancy", "std_malignancy", "ordinal_malignancy"]
+    list_keys= ["subtlety", "internalStructure", "calcification", "sphericity",
+                "margin", "lobulation", "spiculation", "texture", "malignancy"]
+    list_average_keys=["mean_subtlety", "std_subtlety", "mean_internalStructure", "std_internalStructure",
+                    "mean_calcification", "std_calcification", "mean_sphericity", "std_sphericity",
+                    "mean_margin", "std_margin", "mean_lobulation", "std_lobulation",
+                    "mean_spiculation", "std_spiculation", "mean_texture", "std_texture",
+                    "mean_malignancy", "std_malignancy"]
+    label_names_list = list_keys + list_average_keys
 
     # Load LIDC-IDRI data and save in the corresponding train, val, test hdf5 files
     scan = pl.query(pl.Scan).all()
@@ -320,57 +334,59 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size):
                         centroid = nod[annotation_id].centroid.astype(int)
                         entire_mask = np.zeros_like(vol)
                         entire_mask[bbox] = mask
+                        seg_dim = np.array(entire_mask.nonzero()).ptp(axis=1) + 1
+                        if np.any(seg_dim > crop_size):
+                            print(f"The nodule with id {global_id} is too large for the crop size. Nodule size: {seg_dim}. This nodule will be downsampled")
                         vol = scale_intensity_range(vol, -1000, 400, 0, 1, clip=True)
                         # crop volume to the nodule
-                        new_img, new_mask = crop_to_nodule(vol, entire_mask, centroid, crop_size)
+                        new_img, new_mask = crop_to_nodule(vol, entire_mask, centroid, crop_size, margin_too_big_size)
 
                         # Prepare label data
-                        labels = [
-                            getattr(annotation, key) for key in [
-                                "subtlety", "internalStructure", "calcification", "sphericity",
-                                "margin", "lobulation", "spiculation", "texture", "malignancy"
-                            ]
-                        ]
-                        labels.extend(row.iloc[0, 4:].values.tolist())  # Include mean and std from average_annotations_df
-                        print(f"Labels: {labels}")
-                        train_data.append({"image": new_img, "mask": new_mask, "label": labels, "id": global_id})
-                        # save to hdf5
-                        save_to_h5(train_data, f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+                        labels = [getattr(annotation, key) for key in list_keys]    
+                        labels.extend(row[list_average_keys].values[0].tolist())
+                        # convert labels to numpy array
+                        labels = np.array(labels)
+                        ordinal_malignancy_value = row["ordinal_malignancy"].values[0]
+                        train_data.append({"image": new_img, "mask": new_mask, "label": labels, 
+                                      "ordinal_malignancy":np.array(ordinal_malignancy_value), "id": np.array(global_id_0)})
                 else:
                     # save only annotation_id = 0
+                    annotation = nod[0]
                     mask= nod[0].boolean_mask()
                     bbox = nod[0].bbox()
                     vol = nod[0].scan.to_volume()
                     centroid = nod[0].centroid.astype(int)
                     entire_mask = np.zeros_like(vol)
                     entire_mask[bbox] = mask
+                    seg_dim = np.array(entire_mask.nonzero()).ptp(axis=1) + 1
+                    if np.any(seg_dim > crop_size):
+                        print(f"The nodule with id {global_id_0} is too large for the crop size. Nodule size: {seg_dim}. This nodule will be downsampled")
                     vol = scale_intensity_range(vol, -1000, 400, 0, 1, clip=True)
                     # crop volume to the nodule
                     new_img, new_mask = crop_to_nodule(vol, entire_mask, centroid, crop_size)
                     if split=="val":
                         # save in val
-                        labels = [
-                            getattr(annotation, key) for key in [
-                                "subtlety", "internalStructure", "calcification", "sphericity",
-                                "margin", "lobulation", "spiculation", "texture", "malignancy"
-                            ]
-                        ]
-                        labels.extend(row.iloc[0, 4:].values.tolist())
-                        val_data.append({"image": new_img, "mask": new_mask, "label": labels, "id": global_id_0})
-                        # save to hdf5
-                        save_to_h5(val_data, f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+                        labels = [getattr(annotation, key) for key in list_keys]    
+                        labels.extend(row[list_average_keys].values[0].tolist())
+                        # convert labels to numpy array
+                        labels = np.array(labels)
+                        ordinal_malignancy_value = row["ordinal_malignancy"].values[0]
+                        val_data.append({"image": new_img, "mask": new_mask, "label": labels, 
+                                      "ordinal_malignancy":np.array(ordinal_malignancy_value), "id": np.array(global_id_0)})
                     else:
                         # save in test
-                        labels = [
-                            getattr(annotation, key) for key in [
-                                "subtlety", "internalStructure", "calcification", "sphericity",
-                                "margin", "lobulation", "spiculation", "texture", "malignancy"
-                            ]
-                        ]
-                        labels.extend(row.iloc[0, 4:].values.tolist())
-                        test_data.append({"image": new_img, "mask": new_mask, "label": labels, "id": global_id_0})
-                        # save to hdf5
-                        save_to_h5(test_data, f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+                        labels = [getattr(annotation, key) for key in list_keys]    
+                        labels.extend(row[list_average_keys].values[0].tolist())
+                        # convert labels to numpy array
+                        labels = np.array(labels)
+                        ordinal_malignancy_value = row["ordinal_malignancy"].values[0]
+                        test_data.append({"image": new_img, "mask": new_mask, "label": labels, 
+                                        "ordinal_malignancy":np.array(ordinal_malignancy_value), "id": np.array(global_id_0)})
+                        
+    # save to hdf5
+    save_to_h5(train_data, f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+    save_to_h5(test_data, f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+    save_to_h5(val_data, f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
 
 def normalize_attribute_labels(labels):
     """
@@ -410,21 +426,22 @@ def load_h5_data(filepath, normalize_labels_func):
         attr_labels = np.array(h5f['label'])
         mal_labels = np.array(h5f['ordinal_malignancy'])
         ids = np.array(h5f['id'])
+        attr_label_names = [name.decode("utf-8") for name in h5f.attrs["label_names"]]
     
     # Process data into a list of tuples
     dataset = [
         (img_data[i], mask_data[i], normalize_labels_func(attr_labels[i]), mal_labels[i], ids[i])
         for i in range(img_data.shape[0])
     ]
-    return dataset
+    return dataset, attr_label_names
 
-def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber):
+def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber, margin_too_big_size):
     # first check if h5 files exist
     if not (os.path.isfile(f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}.h5") 
         and os.path.isfile(f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}.h5") and os.path.isfile(f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}.h5")):
         # generate the dataset
         print("Generating dataset...")
-        generate_dataset_train_test_val(path_to_save_files, splitnumber, resize_shape)
+        generate_dataset_train_test_val(path_to_save_files, splitnumber, resize_shape, margin_too_big_size)
         print("Dataset generated.")
     # Load datasets
     train_dataset = load_h5_data(

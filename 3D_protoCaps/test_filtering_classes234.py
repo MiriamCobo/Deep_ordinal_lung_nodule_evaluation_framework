@@ -32,13 +32,15 @@ def test(testmodel, data_loader, arguments):
     ### save predicted label and gold label
     pred_label = []
     gold_label = []
-
+    total_samples = 0
     with torch.no_grad():
         for x, y_mask, y_attributes, y_mal, sampleID in data_loader:
             ### Filter y_mal to include only samples with mal 1 or 5
             mask = (y_mal.argmax(dim=1) == 0) | (y_mal.argmax(dim=1)==4)
             if not mask.any():
                 continue
+            # count number of samples in mask
+            total_samples += mask.sum().item()
             x, y_mask, y_attributes, y_mal = x[mask], y_mask[mask], y_attributes[mask], y_mal[mask]
             sampleID = [sampleID[i] for i in torch.where(mask)[0]]
             x, y_mask, y_attributes, y_mal = x.to("cuda", dtype=torch.float), y_mask.to("cuda", dtype=torch.float), \
@@ -101,7 +103,7 @@ def test(testmodel, data_loader, arguments):
                                    sum(np.diagonal(attr_confusion_matrix, offset=1)) + \
                                    sum(np.diagonal(attr_confusion_matrix, offset=-1))
 
-    test_loss_total /= len(data_loader.dataset)
+    test_loss_total /= total_samples
     ### calculate global confusion matrix with pred_label and gold_label
     pred_label = np.concatenate(pred_label)
     gold_label = np.concatenate(gold_label)
@@ -130,15 +132,15 @@ def test(testmodel, data_loader, arguments):
 
     # Save the plot
     plt.savefig("testOnlyClasses1_5_global_confusion_matrix.png")
-    return test_loss_total, correct_mal / len(data_loader.dataset), \
-        [correct_att[0] / len(data_loader.dataset),
-         correct_att[1] / len(data_loader.dataset),
-         correct_att[2] / len(data_loader.dataset),
-         correct_att[3] / len(data_loader.dataset),
-         correct_att[4] / len(data_loader.dataset),
-         correct_att[5] / len(data_loader.dataset),
-         correct_att[6] / len(data_loader.dataset),
-         correct_att[7] / len(data_loader.dataset)]
+    return test_loss_total, correct_mal / total_samples, \
+        [correct_att[0] / total_samples,
+         correct_att[1] / total_samples,
+         correct_att[2] / total_samples,
+         correct_att[3] / total_samples,
+         correct_att[4] / total_samples,
+         correct_att[5] / total_samples,
+         correct_att[6] / total_samples,
+         correct_att[7] / total_samples]
 
 
 def test_show(testmodel, data_loader, epoch,
@@ -234,9 +236,13 @@ def test_indepth_attripredCorr(testmodel, train_loader, test_loader, epoch,
     batch_size = next(iter(test_loader))[0].shape[0]
     with torch.no_grad():
         for x, y_mask, y_attributes, y_mal, _ in test_loader:
+            ### Filter y_mal to include only samples with mal 1 or 5
+            mask = (y_mal.argmax(dim=1) == 0) | (y_mal.argmax(dim=1)==4)
+            if not mask.any():
+                continue
             batch_num += 1
-            x, y_mask, y_attributes, y_mal = x.to("cuda", dtype=torch.float), y_mask.to("cuda", dtype=torch.float), \
-                y_attributes.to("cuda", dtype=torch.float), y_mal.to("cuda",
+            x, y_mask, y_attributes, y_mal = x[mask].to("cuda", dtype=torch.float), y_mask[mask].to("cuda", dtype=torch.float), \
+                y_attributes[mask].to("cuda", dtype=torch.float), y_mal[mask].to("cuda",
                                                                      dtype=torch.float)
 
             _, _, pred_mask, dists_to_protos = testmodel(x)
@@ -341,9 +347,14 @@ def test_indepth_attripredCorr(testmodel, train_loader, test_loader, epoch,
     batch_size = next(iter(train_loader))[0].shape[0]
     with torch.no_grad():
         for x, y_mask, y_attributes, y_mal, _ in train_loader:
+            mask = (y_mal.argmax(dim=1) == 0) | (y_mal.argmax(dim=1)==4)
+            # count number of samples in mask
+            total_samples += mask.sum().item()
+            if not mask.any():
+                continue
             batch_num += 1
-            x, y_mask, y_attributes, y_mal = x.to("cuda", dtype=torch.float), y_mask.to("cuda", dtype=torch.float), \
-                y_attributes.to("cuda", dtype=torch.float), y_mal.to("cuda",
+            x, y_mask, y_attributes, y_mal = x[mask].to("cuda", dtype=torch.float), y_mask[mask].to("cuda", dtype=torch.float), \
+                y_attributes[mask].to("cuda", dtype=torch.float), y_mal[mask].to("cuda",
                                                                      dtype=torch.float)
 
             _, _, pred_mask, dists_to_protos = testmodel(x)
@@ -444,10 +455,17 @@ def test_indepth(testmodel, data_loader, epoch,
     num_attributes = next(iter(data_loader))[2].shape[1]
     correct_attproto = torch.zeros((8,))
     dc_score = 0
+    total_samples = 0
     with torch.no_grad():
         for x, y_mask, y_attributes, y_mal, _ in data_loader:
-            x, y_mask, y_attributes, y_mal = x.to("cuda", dtype=torch.float), y_mask.to("cuda", dtype=torch.float), \
-                y_attributes.to("cuda", dtype=torch.float), y_mal.to("cuda",
+            ### Filter y_mal to include only samples with mal 1 or 5
+            mask = (y_mal.argmax(dim=1) == 0) | (y_mal.argmax(dim=1)==4)
+            # count number of samples in mask
+            total_samples += mask.sum().item()
+            if not mask.any():
+                continue
+            x, y_mask, y_attributes, y_mal = x[mask].to("cuda", dtype=torch.float), y_mask[mask].to("cuda", dtype=torch.float), \
+                y_attributes[mask].to("cuda", dtype=torch.float), y_mal[mask].to("cuda",
                                                                      dtype=torch.float)
 
             _, _, pred_mask, dists_to_protos = testmodel(x)
@@ -525,16 +543,16 @@ def test_indepth(testmodel, data_loader, epoch,
                                         sum(np.diagonal(attr_confusion_matrix_proto, offset=1)) + \
                                         sum(np.diagonal(attr_confusion_matrix_proto, offset=-1))
 
-    return correct_mal / len(data_loader.dataset), \
-        [correct_attproto[0] / len(data_loader.dataset),
-         correct_attproto[1] / len(data_loader.dataset),
-         correct_attproto[2] / len(data_loader.dataset),
-         correct_attproto[3] / len(data_loader.dataset),
-         correct_attproto[4] / len(data_loader.dataset),
-         correct_attproto[5] / len(data_loader.dataset),
-         correct_attproto[6] / len(data_loader.dataset),
-         correct_attproto[7] / len(data_loader.dataset)], \
-           dc_score / len(data_loader.dataset)
+    return correct_mal / total_samples, \
+        [correct_attproto[0] / total_samples,
+         correct_attproto[1] / total_samples,
+         correct_attproto[2] / total_samples,
+         correct_attproto[3] / total_samples,
+         correct_attproto[4] / total_samples,
+         correct_attproto[5] / total_samples,
+         correct_attproto[6] / total_samples,
+         correct_attproto[7] / total_samples], \
+           dc_score / total_samples
 
 
 def unravel_index(index, shape):
