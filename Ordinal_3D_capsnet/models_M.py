@@ -160,8 +160,7 @@ class SimplerThreeDCapsNet(nn.Module):
             nn.Flatten(),
             nn.Linear(in_features=numcaps * out_dim_caps, out_features=1),
             nn.Sigmoid()
-        ) ### classification layer for the 5 malignancy levels -> not ordinal!!!
-        ### its the target malignancy
+        )
 
         self.relu = nn.ReLU()
 

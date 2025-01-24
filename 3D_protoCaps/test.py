@@ -438,6 +438,9 @@ def test_indepth(testmodel, data_loader, epoch,
     num_attributes = next(iter(data_loader))[2].shape[1]
     correct_attproto = torch.zeros((8,))
     dc_score = 0
+    ### save predicted label and gold label
+    pred_label = []
+    gold_label = []
     with torch.no_grad():
         for x, y_mask, y_attributes, y_mal, _ in data_loader:
             x, y_mask, y_attributes, y_mal = x.to("cuda", dtype=torch.float), y_mask.to("cuda", dtype=torch.float), \
@@ -491,6 +494,9 @@ def test_indepth(testmodel, data_loader, epoch,
             mal_confusion_matrix = confusion_matrix(np.argmax(y_mal.cpu().detach().numpy(), axis=1) + 1,
                                                     np.argmax(pred_p.cpu().detach().numpy(), axis=1) + 1,
                                                     labels=[1, 2, 3, 4, 5])
+            ### append to pred_label and gold_label
+            pred_label.append(np.argmax(pred_p.cpu().detach().numpy(), axis=1) + 1)
+            gold_label.append(np.argmax(y_mal.cpu().detach().numpy(), axis=1) + 1)
             mal_correct_within_one = sum(np.diagonal(mal_confusion_matrix, offset=0)) + \
                                      sum(np.diagonal(mal_confusion_matrix, offset=1)) + \
                                      sum(np.diagonal(mal_confusion_matrix, offset=-1))
@@ -518,7 +524,34 @@ def test_indepth(testmodel, data_loader, epoch,
                 correct_attproto[at] += sum(np.diagonal(attr_confusion_matrix_proto, offset=0)) + \
                                         sum(np.diagonal(attr_confusion_matrix_proto, offset=1)) + \
                                         sum(np.diagonal(attr_confusion_matrix_proto, offset=-1))
+    ### calculate global confusion matrix with pred_label and gold_label
+    pred_label = np.concatenate(pred_label)
+    gold_label = np.concatenate(gold_label)
+    global_confusion_matrix = confusion_matrix(gold_label, pred_label, labels=[1, 2, 3, 4, 5])
+    # Create the plot
+    plt.figure(figsize=(8, 6))
+    plt.imshow(global_confusion_matrix, interpolation='nearest', cmap='Blues')
+    plt.colorbar()
 
+    # Add labels and title
+    plt.xlabel("Predicted")
+    plt.ylabel("True")
+    plt.title("Global Confusion Matrix")
+
+    # Add text annotations for each cell
+    threshold = global_confusion_matrix.max() / 2.0
+    for i in range(global_confusion_matrix.shape[0]):
+        for j in range(global_confusion_matrix.shape[1]):
+            color = "white" if global_confusion_matrix[i, j] > threshold else "black"
+            plt.text(j, i, format(global_confusion_matrix[i, j], 'd'),
+                    ha="center", va="center", color=color)
+
+    # Configure axis ticks
+    plt.xticks(ticks=np.arange(len([1, 2, 3, 4, 5])), labels=[1, 2, 3, 4, 5])
+    plt.yticks(ticks=np.arange(len([1, 2, 3, 4, 5])), labels=[1, 2, 3, 4, 5])
+
+    # Save the plot
+    plt.savefig("test_globalUsingPrototypes_confusion_matrix.png")
     return correct_mal / len(data_loader.dataset), \
         [correct_attproto[0] / len(data_loader.dataset),
          correct_attproto[1] / len(data_loader.dataset),

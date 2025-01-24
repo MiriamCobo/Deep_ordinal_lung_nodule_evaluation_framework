@@ -13,6 +13,7 @@ from tqdm import trange
 import os
 import torch
 from scipy.ndimage import zoom
+import gc
 
 def train_test_val_split_data():
     # dataframes to store data
@@ -206,7 +207,7 @@ def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_s
             [[0, image.shape[0]], [0, image.shape[1]], [0, image.shape[2]]]
         )
         for d in range(3):
-            if int(centroid[d] - cropout_cube_size_half) < 0 or int(
+            if np.int(centroid[d] - cropout_cube_size_half) < 0 or np.int(
                     centroid[d] + cropout_cube_size_half) > image.shape[d]:
                 # check in case it is out of the limits of the image
                 if int(centroid[d] - cropout_cube_size_half) < 0:
@@ -214,8 +215,8 @@ def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_s
                 else:
                     cropout_border[d, 0] = image.shape[d] - cropout_cube_size
             else:
-                cropout_border[d, 0] = int(centroid[d] - cropout_cube_size_half)
-                cropout_border[d, 1] = int(centroid[d] + cropout_cube_size_half)
+                cropout_border[d, 0] = np.int(centroid[d] - cropout_cube_size_half)
+                cropout_border[d, 1] = np.int(centroid[d] + cropout_cube_size_half)
 
         # Crop out the volume and mask
         new_img = image[cropout_border[0, 0]:cropout_border[0, 1],
@@ -300,6 +301,10 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, 
     train_data = []
     val_data = []
     test_data = []
+    # Initialize batches to save dinamically the data
+    train_batch_index = 0
+    test_batch_index = 0
+    val_batch_index = 0
     list_keys= ["subtlety", "internalStructure", "calcification", "sphericity",
                 "margin", "lobulation", "spiculation", "texture", "malignancy"]
     list_average_keys=["mean_subtlety", "std_subtlety", "mean_internalStructure", "std_internalStructure",
@@ -323,6 +328,7 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, 
                 row = average_annotations_df[average_annotations_df["global_id_0"] == global_id_0]
                 # get in average_annotations_df the split_{splitnumber} 
                 split = row[f"split_{splitnumber}"].values[0]
+                print(f"Reading scan ID corresponding to nodule 0 (global_id_0): {global_id_0}, corresponding to split: {split}")
                 if split == "train":
                     for annotation_id, annotation in enumerate(nod):
                         # save global_id
@@ -336,7 +342,7 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, 
                         entire_mask[bbox] = mask
                         seg_dim = np.array(entire_mask.nonzero()).ptp(axis=1) + 1
                         if np.any(seg_dim > crop_size):
-                            print(f"The nodule with id {global_id} is too large for the crop size. Nodule size: {seg_dim}. This nodule will be downsampled")
+                            print(f"The nodule with global_id {global_id} is too large for the crop size. Nodule size: {seg_dim}. This nodule will be downsampled")
                         vol = scale_intensity_range(vol, -1000, 400, 0, 1, clip=True)
                         # crop volume to the nodule
                         new_img, new_mask = crop_to_nodule(vol, entire_mask, centroid, crop_size, margin_too_big_size)
@@ -349,21 +355,30 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, 
                         ordinal_malignancy_value = row["ordinal_malignancy"].values[0]
                         train_data.append({"image": new_img, "mask": new_mask, "label": labels, 
                                       "ordinal_malignancy":np.array(ordinal_malignancy_value), "id": np.array(global_id_0)})
+                        if len(train_data) >= 10:
+                            train_batch_index += 1
+                            save_to_h5(train_data, f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+                            train_data.clear()
+                            gc.collect()
                 else:
-                    # save only annotation_id = 0
-                    annotation = nod[0]
-                    mask= nod[0].boolean_mask()
-                    bbox = nod[0].bbox()
-                    vol = nod[0].scan.to_volume()
-                    centroid = nod[0].centroid.astype(int)
+                    # Find the first valid annotation
+                    # for annotation_id, annotation in enumerate(nod):
+                    # global_id = (scan_id * 1000) + (nodule_id * 10) + annotation_id
+                    annotation_id = 0
+                    annotation = nod[annotation_id]
+                    mask= nod[annotation_id].boolean_mask()
+                    bbox = nod[annotation_id].bbox()
+                    vol = nod[annotation_id].scan.to_volume()
+                    centroid = nod[annotation_id].centroid.astype(int)
                     entire_mask = np.zeros_like(vol)
                     entire_mask[bbox] = mask
                     seg_dim = np.array(entire_mask.nonzero()).ptp(axis=1) + 1
                     if np.any(seg_dim > crop_size):
-                        print(f"The nodule with id {global_id_0} is too large for the crop size. Nodule size: {seg_dim}. This nodule will be downsampled")
+                        print(f"The nodule with global_id_0 {global_id_0} is too large for the crop size. Nodule size: {seg_dim}. This nodule will be downsampled")
                     vol = scale_intensity_range(vol, -1000, 400, 0, 1, clip=True)
                     # crop volume to the nodule
                     new_img, new_mask = crop_to_nodule(vol, entire_mask, centroid, crop_size)
+                    # print(f"Succesfully cropped nodule with global_id_0 {global_id_0}")
                     if split=="val":
                         # save in val
                         labels = [getattr(annotation, key) for key in list_keys]    
@@ -372,7 +387,12 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, 
                         labels = np.array(labels)
                         ordinal_malignancy_value = row["ordinal_malignancy"].values[0]
                         val_data.append({"image": new_img, "mask": new_mask, "label": labels, 
-                                      "ordinal_malignancy":np.array(ordinal_malignancy_value), "id": np.array(global_id_0)})
+                                    "ordinal_malignancy":np.array(ordinal_malignancy_value), "id": np.array(global_id_0)})
+                        if len(val_data) >= 10:
+                            val_batch_index += 1
+                            save_to_h5(val_data, f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+                            val_data.clear()
+                            gc.collect()
                     else:
                         # save in test
                         labels = [getattr(annotation, key) for key in list_keys]    
@@ -382,11 +402,20 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, 
                         ordinal_malignancy_value = row["ordinal_malignancy"].values[0]
                         test_data.append({"image": new_img, "mask": new_mask, "label": labels, 
                                         "ordinal_malignancy":np.array(ordinal_malignancy_value), "id": np.array(global_id_0)})
+                            # print(f"Saved nodule with global_id_0 {global_id_0} in test_data")
+                        if len(test_data) >= 10:
+                            test_batch_index += 1
+                            save_to_h5(test_data, f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+                            test_data.clear()
+                            gc.collect()
                         
     # save to hdf5
-    save_to_h5(train_data, f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
-    save_to_h5(test_data, f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
-    save_to_h5(val_data, f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+    if train_data:
+        save_to_h5(train_data, f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+    if val_data:
+        save_to_h5(val_data, f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+    if test_data:
+        save_to_h5(test_data, f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
 
 def normalize_attribute_labels(labels):
     """
@@ -444,15 +473,15 @@ def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber, margin_
         generate_dataset_train_test_val(path_to_save_files, splitnumber, resize_shape, margin_too_big_size)
         print("Dataset generated.")
     # Load datasets
-    train_dataset = load_h5_data(
+    train_dataset, attr_label_names = load_h5_data(
         filepath=f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}.h5",
         normalize_labels_func=normalize_attribute_labels
     )
-    val_dataset = load_h5_data(
+    val_dataset, _ = load_h5_data(
         filepath=f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}.h5",
         normalize_labels_func=normalize_attribute_labels
     )
-    test_dataset = load_h5_data(
+    test_dataset, _ = load_h5_data(
         filepath=f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}.h5",
         normalize_labels_func=normalize_attribute_labels
     )
@@ -461,4 +490,4 @@ def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber, margin_
     val_loader = torch.utils.data.DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
     test_loader = torch.utils.data.DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
 
-    return train_loader, val_loader, test_loader
+    return train_loader, val_loader, test_loader, attr_label_names

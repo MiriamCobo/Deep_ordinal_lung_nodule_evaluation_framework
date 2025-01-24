@@ -11,8 +11,10 @@ import datetime
 import numpy as np
 from models_M import ThreeDCapsNet
 from loading_data_M import load_lidc
-from train import train_model
-from test import test, test_indepth, test_indepth_attripredCorr, test_show
+from train_M import train_model
+from test_M import test
+import pandas as pd
+from sklearn.utils import class_weight
 
 torch.cuda.empty_cache()
 
@@ -47,13 +49,90 @@ if __name__ == "__main__":
         os.makedirs(args.path_to_save_csvs + "/Datasets")
     if not os.path.exists(args.path_to_save_csvs + "/Datasets/LIDC-IDRI"):
         os.makedirs(args.path_to_save_csvs + "/Datasets/LIDC-IDRI")
-    train_loader, val_loader, test_loader = load_lidc(batch_size=args.batch_size,
+    train_loader, val_loader, test_loader, attr_label_names = load_lidc(batch_size=args.batch_size,
                                                       resize_shape=args.crop_size,
                                                       splitnumber=args.split_number,
                                                       path_to_save_files=args.path_to_save_csvs + "/Datasets/LIDC-IDRI")
 
     numattributes = next(iter(train_loader))[2].shape[1]
-    print("#attributes=#caps : " + str(numattributes))
+    # check numattributes is same size as attr_label_names
+    assert numattributes == len(attr_label_names)
+    print("Attributes: " + str(attr_label_names))
+    ## pending: save output files in sys file!!!
+
+    # get gpu
+    pin_memory = torch.cuda.is_available()
+    str_cuda="cuda:0"
+    device = torch.device(str_cuda if torch.cuda.is_available() else "cpu")
+    seed = 1
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed(seed)
+
+
+    if args.train: ### revise this!!!
+        model = ThreeDCapsNet(input_size=[1, *args.resize_shape], numcaps=numattributes, routings=3,
+                             out_dim_caps=args.out_dim_caps, activation_fn="sigmoid")
+        model.to(device)
+        print(model)
+
+        opt_specs = [{'params': model.conv1.parameters(), 'lr': args.lr},
+                     {'params': model.primarycaps.parameters(), 'lr': args.lr},
+                     {'params': model.digitcaps.parameters(), 'lr': args.lr},
+                     {'params': model.decoder.parameters(), 'lr': args.lr},
+                     {'params': model.predOutLayers.parameters(), 'lr': args.lr},
+                     {'params': model.relu.parameters(), 'lr': args.lr},
+                     {'params': model.attrOutLayer0.parameters(), 'lr': args.lr},
+                     {'params': model.attrOutLayer1.parameters(), 'lr': args.lr},
+                     {'params': model.attrOutLayer2.parameters(), 'lr': args.lr},
+                     {'params': model.attrOutLayer3.parameters(), 'lr': args.lr},
+                     {'params': model.attrOutLayer4.parameters(), 'lr': args.lr},
+                     {'params': model.attrOutLayer5.parameters(), 'lr': args.lr},
+                     {'params': model.attrOutLayer6.parameters(), 'lr': args.lr},
+                     {'params': model.attrOutLayer7.parameters(), 'lr': args.lr}]
+        optimizer = torch.optim.Adam(opt_specs)
+
+        print("training samples: " + str(len(train_loader.dataset)))
+        print("val samples: " + str(len(val_loader.dataset)))
+        print("test samples: " + str(len(test_loader.dataset)))
+        train_samples_with_attrLabels_Loss = torch.randperm(len(train_loader.dataset))[
+                                             :int(args.shareAttrLabels * len(train_loader.dataset))]
+        ### not all training samples are assumed to have attribute labels. 
+        ### By controlling args.shareAttrLabels, you can simulate scenarios where
+        ### only a subset of the dataset has attribute labels, mimicking a semi-supervised learning setup
+        print(str(len(train_samples_with_attrLabels_Loss)) + " samples are being considered of having attribute labels")
+        # for now we are going to consider all attribute labels
+        best_val_bal_acc = 0.0
+        datestr = str(datetime.datetime.now())
+        print("this run has datestr " + datestr)
+        earlyStopping_counter = 1
+        earlyStopping_max = 10
+        ## consider defining class weights to acount for class imbalance!!!
+        # class weights can be read from args.split_number in average_annotations_df 
+        average_annotations_df = pd.read_csv(os.path.join(args.path_to_save_csvs + "/Datasets/LIDC-IDRI", "average_annotations_LIDC-IDRI.csv"))
+        # get ordinal_malignancy from average_annotations_df filtering by split_{splitnumber} == train
+        ordinal_malignancy_label_train = average_annotations_df[average_annotations_df["split_" + str(args.split_number)] == "train"]["ordinal_malignancy"]
+        classes_array = np.array([int(c) for c in ordinal_malignancy_label_train])
+        class_weights = class_weight.compute_class_weight('balanced', np.unique(classes_array), classes_array)
+        print(f"{class_weights=}")
+        class_weights = (
+            torch.from_numpy(class_weights).float().to(device)
+        )  # Transform to Tensor
+        for ep in range(args.epochs):
+
+            print("Training")
+            model, tr_bal_acc, tr_bal_attr_acc = train_model( ### here Id return epoch metrics
+                model, train_loader, args, epoch=ep, optim=optimizer,
+                idx_with_attri=train_samples_with_attrLabels_Loss,
+                device=device)
+            print('train acc = %.3f' % tr_bal_acc)
+
+            print("Validation")
+            val_loss, val_acc, _ = test(testmodel=model, data_loader=val_loader, arguments=args)
+            print('val acc = %.3f, val loss = %.3f' % (
+                val_acc, val_loss))
+
+            print("Epoch " + str(ep) + ' ' + '-' * 70)
+        print("Training finished")
 
     if args.test:
         if args.model_path == None:
@@ -79,69 +158,3 @@ if __name__ == "__main__":
                                    test_loader=test_loader,
                                    epoch=args.epoch,
                                    prototypefoldername=path.split("_")[0])
-
-    if args.train: ### revise this!!!
-        model = ThreeDCapsNet(input_size=[1, *args.resize_shape], numcaps=numattributes, routings=3,
-                             out_dim_caps=args.out_dim_caps, activation_fn="sigmoid")
-        model.cuda()
-        print(model)
-
-        opt_specs = [{'params': model.conv1.parameters(), 'lr': args.lr},
-                     {'params': model.primarycaps.parameters(), 'lr': args.lr},
-                     {'params': model.digitcaps.parameters(), 'lr': args.lr},
-                     {'params': model.decoder.parameters(), 'lr': args.lr},
-                     {'params': model.predOutLayers.parameters(), 'lr': args.lr},
-                     {'params': model.relu.parameters(), 'lr': args.lr},
-                     {'params': model.attrOutLayer0.parameters(), 'lr': args.lr},
-                     {'params': model.attrOutLayer1.parameters(), 'lr': args.lr},
-                     {'params': model.attrOutLayer2.parameters(), 'lr': args.lr},
-                     {'params': model.attrOutLayer3.parameters(), 'lr': args.lr},
-                     {'params': model.attrOutLayer4.parameters(), 'lr': args.lr},
-                     {'params': model.attrOutLayer5.parameters(), 'lr': args.lr},
-                     {'params': model.attrOutLayer6.parameters(), 'lr': args.lr},
-                     {'params': model.attrOutLayer7.parameters(), 'lr': args.lr}]
-        optimizer = torch.optim.Adam(opt_specs)
-
-        print("training samples: " + str(len(train_loader.dataset)))
-        print("val samples: " + str(len(val_loader.dataset)))
-        print("test samples: " + str(len(test_loader.dataset)))
-        train_samples_with_attrLabels_Loss = torch.randperm(len(train_loader.dataset))[
-                                             :int(args.shareAttrLabels * len(train_loader.dataset))]
-        print(str(len(train_samples_with_attrLabels_Loss)) + " samples are being considered of having attribute labels")
-
-        best_val_acc = 0.0
-        datestr = str(datetime.datetime.now())
-        print("this run has datestr " + datestr)
-        earlyStopping_counter = 1
-        earlyStopping_max = 10  # push iterations
-        for ep in range(args.epochs):
-            valwProtoE_acc, valwProtoE_attracc, _ = test_indepth(testmodel=model,
-                                                                    data_loader=val_loader,
-                                                                    epoch=ep,
-                                                                    prototypefoldername=datestr)
-            print("PE_val_acc: " + str(valwProtoE_acc))
-            print("PE_val_attracc: " + str(valwProtoE_attracc))
-
-            if valwProtoE_acc > best_val_acc:
-                torch.save(model, str(datestr) + "_" + str(valwProtoE_acc) + "_" + str(ep) + '.pth')
-                print("Save new best model with path: " + str(datestr) + "_" + str(valwProtoE_acc) + "_" + str(ep) + '.pth')
-                best_val_acc = valwProtoE_acc
-                earlyStopping_counter = 1
-            else:
-                earlyStopping_counter += 1
-                if earlyStopping_counter > earlyStopping_max:
-                    sys.exit()
-
-            print("Training")
-            model, tr_acc, tr_attr_acc = train_model(
-                model, train_loader, args, epoch=ep, optim=optimizer,
-                idx_with_attri=train_samples_with_attrLabels_Loss)
-            print('train acc = %.4f (within 1 score)' % tr_acc)
-
-            print("Validation")
-            val_loss, val_acc, _ = test(testmodel=model, data_loader=val_loader, arguments=args)
-            print('val acc = %.4f (within 1 score), val loss = %.5f' % (
-                val_acc, val_loss))
-
-            print("Epoch " + str(ep) + ' ' + '-' * 70)
-        print("Training finished")

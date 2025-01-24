@@ -7,41 +7,47 @@ Author: Luisa Gallée, Github: `https://github.com/XRad-Ulm/Proto-Caps`
 import torch
 import numpy as np
 from sklearn.metrics import confusion_matrix
-from loss import xcaps_loss
+from loss_M import loss
+import gc
+import os
+from metrics import calculate_metrics
 
 
-def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri):
+def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri, device):
     """
-    Train model for one poch.
+    Train model for one epoch.
     :param trainmodel: model to be trained
     :param data_loader: data_loader used for training
     :param arguments: parser arguments
     :param epoch: current training epoch
     :param optim: training optimizer
     :param idx_with_attri: indices of samples used for attribute training
+    :param device: device to train on
     :return: [trained model, mal_accuracy, attribute_accuracies]
     """
+    # os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "max_split_size_mb:128"
     trainmodel.train()
+    # print(torch.cuda.memory_summary())
     torch.autograd.set_detect_anomaly(True)
 
-    num_attributes = next(iter(data_loader))[2].shape[1]
-    correct_mal = 0
-    correct_att = torch.zeros((num_attributes,))
-
     for i, (x, y_mask, y_attributes, y_mal, sampleID) in enumerate(data_loader):
-        x, y_mask, y_attributes, y_mal = x.to("cuda", dtype=torch.float), y_mask.to("cuda", dtype=torch.float), \
-            y_attributes.to("cuda", dtype=torch.float), y_mal.to("cuda", dtype=torch.float)
+        gc.collect()
+        torch.cuda.empty_cache()
+        # get the right attributes to pass to the model
+
+        x, y_mask, y_attributes, y_mal = x.to(device, dtype=torch.float), \
+                y_mask.to(device, dtype=torch.float), \
+            y_attributes.to(device, dtype=torch.float), y_mal.to(device, dtype=torch.float)
 
         optim.zero_grad()
-        pred_mal, pred_attr, x_recon, dists_to_protos = trainmodel(x)
+        pred_mal, pred_attr, x_recon = trainmodel(x)
         pred_mal = torch.squeeze(pred_mal)
 
-        loss, L_pred, L_recon, L_attr, L_cluster, L_sep = xcaps_loss(y_mal, pred_mal, y_mask, x_recon,
+        loss, L_pred, L_recon, L_attr = loss(y_mal, pred_mal, y_mask, x_recon,
                                                                      arguments.lam_recon,
                                                                      y_attributes,
                                                                      pred_attr,
                                                                      1.0, epoch=epoch,
-                                                                     dists_to_protos=dists_to_protos,
                                                                      sample_id=sampleID,
                                                                      idx_with_attri=idx_with_attri,
                                                                      max_dist=trainmodel.out_dim_caps,

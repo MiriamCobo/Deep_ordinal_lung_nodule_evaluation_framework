@@ -50,7 +50,7 @@ def unravel_index(index, shape):
         index = index // dim
     return tuple(reversed(out))
 
-def test_only_model_custom(testmodel, data_loader, arguments):
+def test_only_model_custom(testmodel, data_loader, path_to_save_figs, arguments):
     """
     Test model
     :param testmodel: model to be tested
@@ -110,34 +110,23 @@ def test_only_model_custom(testmodel, data_loader, arguments):
                                      sum(np.diagonal(mal_confusion_matrix, offset=-1))
             correct_mal += mal_correct_within_one
 
-    # ### calculate global confusion matrix with pred_label and gold_label
-    # y_true_mal = np.concatenate(y_true_mal)
-    # y_pred_mal = np.concatenate(y_pred_mal)
-    # global_confusion_matrix = confusion_matrix(y_true_mal, y_pred_mal, labels=[1, 2, 3, 4, 5])
-    # # Create the plot
-    # plt.figure(figsize=(8, 6))
-    # plt.imshow(global_confusion_matrix, interpolation='nearest', cmap='Blues')
-    # plt.colorbar()
-
-    # # Add labels and title
-    # plt.xlabel("Predicted")
-    # plt.ylabel("True")
-    # plt.title("Global Confusion Matrix")
-
-    # # Add text annotations for each cell
-    # threshold = global_confusion_matrix.max() / 2.0
-    # for i in range(global_confusion_matrix.shape[0]):
-    #     for j in range(global_confusion_matrix.shape[1]):
-    #         color = "white" if global_confusion_matrix[i, j] > threshold else "black"
-    #         plt.text(j, i, format(global_confusion_matrix[i, j], 'd'),
-    #                 ha="center", va="center", color=color)
-
-    # # Configure axis ticks
-    # plt.xticks(ticks=np.arange(len([1, 2, 3, 4, 5])), labels=[1, 2, 3, 4, 5])
-    # plt.yticks(ticks=np.arange(len([1, 2, 3, 4, 5])), labels=[1, 2, 3, 4, 5])
-
-    # # Save the plot
-    # plt.savefig("test_model_global_confusion_matrix_LungAmbition.png")
+    ### calculate global confusion matrix with pred_label and gold_label
+    # Save confusion matrix as a figure if path_to_save_figs is provided
+    if path_to_save_figs:
+        # save y_true_mal, y_pred_mal, id_patient
+        df = pd.DataFrame({'ID_proteinData': id_patient, 'y_true_mal': y_true_mal, 'y_pred_mal': y_pred_mal, 'seg_path': seg_path})
+        os.makedirs(path_to_save_figs, exist_ok=True)
+        # save df as csv
+        df.to_csv(os.path.join(path_to_save_figs, f"CorrectSizesRun_24enero25_modelGlobal_noProto_malignancy_predictions.csv"), index=False)
+        plt.figure(figsize=(8, 6))
+        mal_confusion_matrix = confusion_matrix(df['y_true_mal'], df['y_pred_mal'], labels=[1, 2, 3, 4, 5])
+        sns.heatmap(mal_confusion_matrix, annot=True, fmt="d", cmap="Blues", xticklabels=[1, 2, 3, 4, 5],
+                    yticklabels=[1, 2, 3, 4, 5])
+        plt.xlabel("Predicted Malignancy")
+        plt.ylabel("True Malignancy")
+        plt.title(f"Malignancy Confusion Matrix Lung Ambition for the model (no prototypes)")
+        plt.savefig(os.path.join(path_to_save_figs, f"CorrectSizesRun_24enero25_modelGlobal_noProto_malignancy_confusion.png"))
+        plt.close()
     return correct_mal / len(data_loader.dataset)
 
 
@@ -317,7 +306,7 @@ if __name__ == "__main__":
         model = torch.load(path)
 
         
-        test_acc = test_only_model_custom(testmodel=model, data_loader=test_loader, arguments=args)
+        test_acc = test_only_model_custom(testmodel=model, data_loader=test_loader, path_to_save_figs="/home/ubuntu/data/protoCapsExtension/Original_ProtoCaps_lidc-idri/ResultsLungAmbition", arguments=args)
         malignancy_acc, dice_score = test_custom(testmodel=model,
                                                        data_loader=test_loader,
                                                        epoch=args.epoch,
