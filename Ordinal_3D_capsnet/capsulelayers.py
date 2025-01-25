@@ -18,7 +18,7 @@ def squash(inputs, axis=-1):
     :return: a Tensor with same size as inputs
     """
     norm = torch.norm(inputs, p=2, dim=axis, keepdim=True)
-    scale = norm ** 2 / (1 + norm ** 2) / (norm + 1e-8)
+    scale = norm ** 2 / (1 + norm ** 2) / (norm + 1e-8) # normalize
     return scale * inputs
 
 
@@ -44,6 +44,12 @@ class DenseCapsule(nn.Module):
         self.out_dim_caps = out_dim_caps
         self.routings = routings
         self.weight = nn.Parameter(0.01 * torch.randn(out_num_caps, in_num_caps, out_dim_caps, in_dim_caps))
+        # torch.randn returns tensor filled with random numbers from a normal distribution with mean 0 and variance 1 
+        # this weight is a learnable parameter
+        # weight.size = [out_num_caps, in_num_caps, out_dim_caps, in_dim_caps]
+        # i.e., weight_size = [8, 54912, 16, 8]
+        # Scaling by 0.01 keeps the initial values small, making training more stable
+        # Xavier or He initialization could be tested potentially too
         self.activation_fn = activation_fn
 
     def forward(self, x):
@@ -53,40 +59,89 @@ class DenseCapsule(nn.Module):
         # torch.matmul: [out_dim_caps, in_dim_caps] x [in_dim_caps, 1] -> [out_dim_caps, 1]
         # => x_hat.size =[batch, out_num_caps, in_num_caps, out_dim_caps]
         x_hat = torch.squeeze(torch.matmul(self.weight, x[:, None, :, :, None]), dim=-1)
+        # x[:, None, :, :, None] expands x to size [batch, 1, in_num_caps, in_dim_caps, 1]
+        # i.e. s has size [batch, 1, 54912, 8, 1]
+        # intermediate size = [batch, out_num_caps, in_num_caps, out_dim_caps, 1]
+        # sequeeze reoves the singleton dimension at the end (dim = -1)
+        # x_hat=Weight⋅Input Capsule
+        # x_hat.size = [batch, out_num_caps, in_num_caps, out_dim_caps]
+        # i.e. x_hat has size [batch, 8, 54912, 16]
 
         # In forward pass, `x_hat_detached` = `x_hat`;
         # In backward, no gradient can flow from `x_hat_detached` back to `x_hat`.
         x_hat_detached = x_hat.detach()
+        # Routing is designed to iteratively refine the
+        # relationship between capsules, not to learn parameters.
 
         # The prior for coupling coefficient, initialized as zeros.
         # b.size = [batch, out_num_caps, in_num_caps]
         b = Variable(torch.zeros(x.size(0), self.out_num_caps, self.in_num_caps)).cuda()
+        # the coupling coefficients are critical in routing-by-agreement algorithm
+        # Initializes all logits to 0, meaning that all input capsules 
+        # are initially equally "coupled" to all output capsules
+        # The logits (b) represent the initial "prior" belief about the coupling strength 
+        # between each input capsule and output capsule
 
         assert self.routings > 0, 'The \'routings\' should be > 0.'
         for i in range(self.routings):
             # c.size = [batch, out_num_caps, in_num_caps]
             if self.activation_fn == "softmax":
                 c = F.softmax(b, dim=1)
+                # when b ijk = 0 for all k, cijk = 1/out_num_caps
+                # which in our case means that each coupling coefficient starts as c ijk = 1/8 = 0.125
             elif self.activation_fn == "sigmoid":
                 c = torch.sigmoid(b)
+            # shape of c is [batch, out_num_caps, in_num_caps]
 
             # At last iteration, use `x_hat` to compute `outputs` in order to backpropagate gradient
-            if i == self.routings - 1:
+            if i == self.routings - 1: ## final iteration
                 # c.size expanded to [batch, out_num_caps, in_num_caps, 1           ]
                 # x_hat.size     =   [batch, out_num_caps, in_num_caps, out_dim_caps]
                 # => outputs.size=   [batch, out_num_caps, 1,           out_dim_caps]
                 outputs = squash(torch.sum(c[:, :, :, None] * x_hat, dim=-2, keepdim=True))
                 # outputs = squash(torch.matmul(c[:, :, None, :], x_hat))  # alternative way
+                # in the final iteration we allow gradient flow
             else:  # Otherwise, use `x_hat_detached` to update `b`. No gradients flow on this path.
+                # this is to refine the coupling coefficients (c)
                 outputs = squash(torch.sum(c[:, :, :, None] * x_hat_detached, dim=-2, keepdim=True))
                 # outputs = squash(torch.matmul(c[:, :, None, :], x_hat_detached))  # alternative way
 
                 # outputs.size       =[batch, out_num_caps, 1,           out_dim_caps]
                 # x_hat_detached.size=[batch, out_num_caps, in_num_caps, out_dim_caps]
                 # => b.size          =[batch, out_num_caps, in_num_caps]
-                b = b + torch.sum(outputs * x_hat_detached, dim=-1)
-
+                b = b + torch.sum(outputs * x_hat_detached, dim=-1) # logits (b) are updated based on 
+                # the agreement between the transformed input capsules (x_hat) and the current output
+                # capsules (outputs)
+                # dimensions:
+                # c size = [batch, out_num_caps, in_num_caps]
+                # c[:, :, :, None] size = [batch, out_num_caps, in_num_caps, 1]
+                # x_hat_detached size = [batch, out_num_caps, in_num_caps, out_dim_caps]
+                # element wise multiplication, matrices dimensions have to be the same, but broadcasting
+                # in pytorch allos tensors of different shapes to be automatically extended to
+                # compatible shapes for element-wise operations
+                # c[:, :, :, None] * x_hat_detached size = [batch, out_num_caps, in_num_caps, out_dim_caps], same as x_hat
+                # torch.sum(c[:, :, :, None] * x_hat_detached, dim=-2) size = [batch, out_num_caps, 1, out_dim_caps]
+                # uses dim = -2 in the torch.sum oepration to sum over the in_num_caps dimension
+                # the squash function normalizes but does not change the shape of the tensor
+                # outputs size=[batch,out_num_caps,1,out_dim_caps]
+                # now b = b + torch.sum(outputs * x_hat_detached, dim=-1)
+                # x hat detached size = [batch, out_num_caps, in_num_caps, out_dim_caps]
+                # broadcasting to align dimensions of outputs and x_hat_detached
+                # torch.sum(outputs * x_hat_detached, dim=-1) size = [batch, out_num_caps, in_num_caps]
+                # -1 indicates summation along the last dimension, out_dim_caps
+                # b size = [batch, out_num_caps, in_num_caps]
+                # so b is [batch, 16, 54912]
         return torch.squeeze(outputs, dim=-2)
+    # sequeeze removes the singleton dimension at the end (dim = -2)
+    # outputs.size = [batch, out_num_caps, out_dim_caps]
+    # so outputs is [batch, 8, 16]
+# so, wrapping up, in_num_caps refers to the total number of capsules from the previous layer
+# (e.g., PrimaryCapsule). Each input capsule is a vector of dimension in_dim_caps 
+# (in this case, in_dim_caps = 8). 
+# in_num_caps determines how many capsules (from the previous layer) contribute to the 
+# routing process in the DenseCapsule layer.
+# The DenseCapsule layer computes a relationship between each input capsule (54912 total)
+# and the output capsules (out_num_caps, e.g., 8), using routing-by-agreement.
 
 
 class PrimaryCapsule(nn.Module):
@@ -106,5 +161,6 @@ class PrimaryCapsule(nn.Module):
 
     def forward(self, x):
         outputs = self.conv(x)
-        outputs = outputs.view(x.size(0), -1, self.dim_caps)
+        outputs = outputs.view(x.size(0), -1, self.dim_caps) # x.size(0) is the batch size
+        # -1 tells pytorch to automatically infer this dimension based on the remaining dimensions
         return squash(outputs)

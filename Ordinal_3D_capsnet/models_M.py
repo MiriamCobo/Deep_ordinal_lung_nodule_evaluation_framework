@@ -129,42 +129,45 @@ class SimplerThreeDCapsNet(nn.Module):
     def __init__(self, input_size, numcaps, routings, out_dim_caps, activation_fn, numProtos):
         super(SimplerThreeDCapsNet, self).__init__()
         self.input_size = input_size
-        self.numcaps = numcaps
+        self.numcaps = numcaps # this is the number of attributes, i.e., 8
         self.routings = routings
         self.out_dim_caps = out_dim_caps
         self.numProtos = numProtos
 
-        # Layer 1: Just a conventional Conv3D layer
-        self.conv1 = nn.Conv3d(input_size[0], 64, kernel_size=5, stride=1, padding=0)
+        # Layer 1: Just a conventional Conv3D layer, there is only one channel
+        self.conv1 = nn.Sequential(
+            nn.Conv3d(in_channels=input_size[0], out_channels=64, kernel_size=7, stride=1, padding=0),
+            nn.ReLu(inplace=True)
+        ) # output size (B, 64, 42, 42)
 
         # Layer 2: Conv3D layer with `squash` activation, then reshape to [None, num_caps, dim_caps]
         self.primarycaps = PrimaryCapsule(64, 64, 8, kernel_size=5, stride=2, padding=0)
+        # basically this is a Conv3D with squash and reshaping the output
+        # (B, 64, 19, 19), then resizing to (B, 54912, 8)
 
         # Layer 3: Capsule layer. Routing algorithm works here.
-        self.digitcaps = DenseCapsule(in_num_caps=32543, in_dim_caps=8,
+        self.digitcaps = DenseCapsule(in_num_caps=54912, in_dim_caps=8,
                                         out_num_caps=numcaps, out_dim_caps=out_dim_caps, routings=routings,
                                         activation_fn=activation_fn) # out_dim_caps is 16 in the original implementation
-        # Decoder network.
-        self.decoder = nn.Sequential(
-            nn.Flatten(),
-            nn.Linear(numcaps * out_dim_caps, 512),
-            nn.ReLU(inplace=True),
-            nn.Linear(512, 1024),
-            nn.ReLU(inplace=True),
-            nn.Linear(1024, input_size[0] * input_size[1] * input_size[2] * input_size[3]),
-            nn.Sigmoid()
-        )
+        # output shape is (B, out_num_caps, out_dim_caps), i.e., (B, 8, 16)
+        # Decoder network. Check https://github.com/VinAIResearch/3D-UCaps for a 3D capsnet for segmentation
+        # self.decoder = nn.Sequential( ### this is not correct for a reconstruction
+        #     nn.Flatten(),
+        #     nn.Linear(numcaps * out_dim_caps, 512),
+        #     nn.ReLU(inplace=True),
+        #     nn.Linear(512, 1024),
+        #     nn.ReLU(inplace=True),
+        #     nn.Linear(1024, input_size[0] * input_size[1] * input_size[2] * input_size[3]),
+        #     nn.Sigmoid()
+        # )
 
         # Prediction layers
         self.predOutLayers = nn.Sequential(
-            nn.Flatten(),
-            nn.Linear(in_features=numcaps * out_dim_caps, out_features=1),
-            nn.Sigmoid()
-        )
+            nn.Flatten(), # (B, 8, 16) -> (B, 128) (B, numcaps x out_dim_caps)
+            nn.Linear(in_features=numcaps * out_dim_caps, out_features=3)
+        ) # in dlordinal is designed to work directly with raw logits
 
-        self.relu = nn.ReLU()
-
-        # Attribute layers
+        # Attribute layers, each layer correspond to one capsule
         self.attrOutLayer0 = nn.Sequential(
             nn.Linear(in_features=out_dim_caps, out_features=1),
             nn.Sigmoid()
@@ -208,13 +211,13 @@ class SimplerThreeDCapsNet(nn.Module):
         capsout6 = self.attrOutLayer6(x_ex[:, 6, :])
         capsout7 = self.attrOutLayer7(x_ex[:, 7, :])
         pred_attr = torch.cat((capsout0, capsout1, capsout2, capsout3, capsout4, capsout5, capsout6, capsout7), dim=1)
-        reconstruction = self.decoder(x_ex)
+        # reconstruction = self.decoder(x_ex)
         pred = self.predOutLayers(x_ex)
 
-        return pred, pred_attr, reconstruction.view(-1, *self.input_size)
+        return pred, pred_attr, # reconstruction.view(-1, *self.input_size)
 
     def forward(self, x):
-        x = self.relu(self.conv1(x))
+        x = self.conv1(x)
         x = self.primarycaps(x)
         x = self.digitcaps(x)
 
@@ -230,10 +233,10 @@ class SimplerThreeDCapsNet(nn.Module):
         pred_attr = torch.cat((capsout0, capsout1, capsout2, capsout3, capsout4, capsout5, capsout6, capsout7), dim=1)
 
         # reconstruction
-        reconstruction = self.decoder(x)
+        # reconstruction = self.decoder(x)
 
         # prediction out
         pred = self.predOutLayers(x)
 
 
-        return pred, pred_attr, reconstruction.view(-1, *self.input_size)
+        return pred, pred_attr#, reconstruction.view(-1, *self.input_size)

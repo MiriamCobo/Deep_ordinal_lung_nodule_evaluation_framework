@@ -9,7 +9,7 @@ import sys
 import torch
 import datetime
 import numpy as np
-from models_M import ThreeDCapsNet
+from models_M import SimplerThreeDCapsNet
 from loading_data_M import load_lidc
 from train_M import train_model
 from test_M import test
@@ -70,7 +70,7 @@ if __name__ == "__main__":
 
 
     if args.train: ### revise this!!!
-        model = ThreeDCapsNet(input_size=[1, *args.resize_shape], numcaps=numattributes, routings=3,
+        model = SimplerThreeDCapsNet(input_size=[1, *args.resize_shape], numcaps=numattributes, routings=3,
                              out_dim_caps=args.out_dim_caps, activation_fn="sigmoid")
         model.to(device)
         print(model)
@@ -122,7 +122,7 @@ if __name__ == "__main__":
             print("Training")
             model, tr_bal_acc, tr_bal_attr_acc = train_model( ### here Id return epoch metrics
                 model, train_loader, args, epoch=ep, optim=optimizer,
-                idx_with_attri=train_samples_with_attrLabels_Loss,
+                idx_with_attri=train_samples_with_attrLabels_Loss, class_weights=class_weights,
                 device=device)
             print('train acc = %.3f' % tr_bal_acc)
 

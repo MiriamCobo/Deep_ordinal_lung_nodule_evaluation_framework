@@ -3,18 +3,6 @@ import pandas as pd
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, mean_absolute_error
 from imbalanced_ordinal_metric import imbalanced_ordinal_classification_index, uoc_index
 
-def one_hot_to_class_indices(one_hot_encoded):
-    """
-    Convert one-hot encoded labels to class indices.
-    
-    Args:
-        one_hot_encoded (numpy.ndarray): One-hot encoded labels, shape (n_samples, n_classes).
-    
-    Returns:
-        numpy.ndarray: Class indices, shape (n_samples,).
-    """
-    return np.argmax(one_hot_encoded, axis=1)
-
 def calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre, beta_rec):
     """
     Calculate F_beta,ma for multi-class classification.
@@ -90,8 +78,10 @@ def calculate_metrics(y_true, y_pred):
         results_a_a (dict): A dictionary containing F_beta,ma, precision, and recall for aggresive strategy on both negative and positive class.
     """
     # Convert one-hot encoded labels to class indices
-    y_true_classes = one_hot_to_class_indices(y_true)
-    y_pred_classes = one_hot_to_class_indices(y_pred)
+    if len(y_true.shape) > 1:
+        y_true_classes = np.argmax(y_true, axis=1)
+    if len(y_pred.shape) > 1:
+        y_pred_classes = np.argmax(y_pred, axis=1)
 
     # Calculate metrics
     accuracy = accuracy_score(y_true_classes, y_pred_classes)

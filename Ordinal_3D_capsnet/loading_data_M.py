@@ -207,7 +207,7 @@ def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_s
             [[0, image.shape[0]], [0, image.shape[1]], [0, image.shape[2]]]
         )
         for d in range(3):
-            if np.int(centroid[d] - cropout_cube_size_half) < 0 or np.int(
+            if int(centroid[d] - cropout_cube_size_half) < 0 or int(
                     centroid[d] + cropout_cube_size_half) > image.shape[d]:
                 # check in case it is out of the limits of the image
                 if int(centroid[d] - cropout_cube_size_half) < 0:
@@ -215,8 +215,8 @@ def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_s
                 else:
                     cropout_border[d, 0] = image.shape[d] - cropout_cube_size
             else:
-                cropout_border[d, 0] = np.int(centroid[d] - cropout_cube_size_half)
-                cropout_border[d, 1] = np.int(centroid[d] + cropout_cube_size_half)
+                cropout_border[d, 0] = int(centroid[d] - cropout_cube_size_half)
+                cropout_border[d, 1] = int(centroid[d] + cropout_cube_size_half)
 
         # Crop out the volume and mask
         new_img = image[cropout_border[0, 0]:cropout_border[0, 1],
@@ -248,9 +248,9 @@ def save_to_h5(data, filename, label_names, mode="w"):
         with h5py.File(filename, mode) as h5f:
             # Create datasets with flexible dimensions
             h5f.create_dataset("img", shape=(0, *img_shape), maxshape=(None, *img_shape),
-                                chunks=(1, *img_shape), dtype=np.int16)
+                                chunks=(1, *img_shape), dtype=np.float64)
             h5f.create_dataset("mask", shape=(0, *mask_shape), maxshape=(None, *mask_shape),
-                                chunks=(1, *mask_shape), dtype=np.uint8)
+                                chunks=(1, *mask_shape), dtype=np.uint16)
             h5f.create_dataset("label", shape=(0, label_shape), maxshape=(None, label_shape),
                                 chunks=(1, label_shape), dtype=np.float32)
             h5f.create_dataset("ordinal_malignancy", shape=(0,1), chunks=True, maxshape=(None,1), dtype=np.int32)
@@ -263,8 +263,8 @@ def save_to_h5(data, filename, label_names, mode="w"):
         img_data = np.stack([item["image"] for item in data])
         mask_data = np.stack([item["mask"] for item in data])
         label_data = np.stack([item["label"] for item in data])
-        ordinal_malignancy_data = np.stack([item["ordinal_malignancy"] for item in data])
-        id_data = np.stack([item["id"] for item in data])
+        ordinal_malignancy_data = np.stack([item["ordinal_malignancy"] for item in data]).reshape(-1, 1) # reshape to (n,1)
+        id_data = np.stack([item["id"] for item in data]).reshape(-1, 1) # reshape to (n,1)
         # Resize datasets to accommodate new data
         h5f["img"].resize(h5f["img"].shape[0] + img_data.shape[0], axis=0)
         h5f["img"][-img_data.shape[0]:] = img_data
@@ -453,8 +453,8 @@ def load_h5_data(filepath, normalize_labels_func):
         img_data = np.array(h5f['img'])
         mask_data = np.array(h5f['mask'])
         attr_labels = np.array(h5f['label'])
-        mal_labels = np.array(h5f['ordinal_malignancy'])
-        ids = np.array(h5f['id'])
+        mal_labels = np.array(h5f['ordinal_malignancy']).squeeze()
+        ids = np.array(h5f['id']).squeeze() # to get instead of [id] just id
         attr_label_names = [name.decode("utf-8") for name in h5f.attrs["label_names"]]
     
     # Process data into a list of tuples

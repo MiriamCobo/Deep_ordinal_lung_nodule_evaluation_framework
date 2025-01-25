@@ -13,7 +13,7 @@ import os
 from metrics import calculate_metrics
 
 
-def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri, device):
+def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri, class_weights, device):
     """
     Train model for one epoch.
     :param trainmodel: model to be trained
@@ -22,6 +22,7 @@ def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri
     :param epoch: current training epoch
     :param optim: training optimizer
     :param idx_with_attri: indices of samples used for attribute training
+    :param class_weights: class weights for weighted ordinal malignancy loss
     :param device: device to train on
     :return: [trained model, mal_accuracy, attribute_accuracies]
     """
@@ -36,34 +37,31 @@ def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri
         # get the right attributes to pass to the model
 
         x, y_mask, y_attributes, y_mal = x.to(device, dtype=torch.float), \
-                y_mask.to(device, dtype=torch.float), \
             y_attributes.to(device, dtype=torch.float), y_mal.to(device, dtype=torch.float)
+        # y_mask.to(device, dtype=torch.float), \
 
         optim.zero_grad()
-        pred_mal, pred_attr, x_recon = trainmodel(x)
-        pred_mal = torch.squeeze(pred_mal)
+        pred_mal, pred_attr = trainmodel(x)
+        print(f"pred_mal: {pred_mal}")
+        print(f"pred_attr: {pred_attr}")
+        # pred_mal = torch.squeeze(pred_mal)
 
-        loss, L_pred, L_recon, L_attr = loss(y_mal, pred_mal, y_mask, x_recon,
-                                                                     arguments.lam_recon,
-                                                                     y_attributes,
-                                                                     pred_attr,
-                                                                     1.0, epoch=epoch,
-                                                                     sample_id=sampleID,
-                                                                     idx_with_attri=idx_with_attri,
-                                                                     max_dist=trainmodel.out_dim_caps,
-                                                                     arguments=arguments)
+        loss, L_pred, L_attr = loss(y_mal, pred_mal, y_mask,
+                                                    y_attributes,
+                                                    pred_attr,
+                                                    1.0,
+                                                    sample_id=sampleID,
+                                                    idx_with_attri=idx_with_attri,
+                                                    max_dist=trainmodel.out_dim_caps,
+                                                    ord_weights=class_weights,
+                                                    device=device,
+                                                    arguments=arguments)
+        print(f"Epoch {epoch}, Batch {i}, Loss: {loss}")
+        print(f"    L_pred: {L_pred}, L_attr: {L_attr}")
 
         loss.backward()
         optim.step()
-        if len(pred_mal.shape) < 2:
-            pred_mal = torch.unsqueeze(pred_mal, 0)
-        mal_confusion_matrix = confusion_matrix(np.argmax(y_mal.cpu().detach().numpy(), axis=1) + 1,
-                                                np.argmax(pred_mal.cpu().detach().numpy(), axis=1) + 1,
-                                                labels=[1, 2, 3, 4, 5])
-        mal_correct_within_one = sum(np.diagonal(mal_confusion_matrix, offset=0)) + \
-                                 sum(np.diagonal(mal_confusion_matrix, offset=1)) + \
-                                 sum(np.diagonal(mal_confusion_matrix, offset=-1))
-        correct_mal += mal_correct_within_one
+        ### continue here!
 
         y_attributes[:, [0, 3, 4, 5, 6, 7]] *= 4
         y_attributes[:, 1] *= 3
