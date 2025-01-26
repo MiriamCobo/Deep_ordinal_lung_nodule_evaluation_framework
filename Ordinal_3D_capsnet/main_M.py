@@ -117,15 +117,19 @@ if __name__ == "__main__":
         class_weights = (
             torch.from_numpy(class_weights).float().to(device)
         )  # Transform to Tensor
+        print("Training")
         for ep in range(args.epochs):
-
-            print("Training")
-            model, tr_bal_acc, tr_bal_attr_acc = train_model( ### here Id return epoch metrics
+            print("Epoch " + str(ep) + ' ' + '-' * 70)
+            model, usual_metrics_mal, correct_att_within1_norm, correct_att_norm = train_model( ### here Id return epoch metrics
                 model, train_loader, args, epoch=ep, optim=optimizer,
                 idx_with_attri=train_samples_with_attrLabels_Loss, class_weights=class_weights,
                 device=device)
-            print('train acc = %.3f' % tr_bal_acc)
+            print(f"Accuracy {usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {usual_metrics_mal['balanced_accuracy']:.3f}")
+            print(f"Mean Absolute Error {usual_metrics_mal['mae']:.3f}, UOC Index {usual_metrics_mal['uoc_index']:.3f}")
+            print("Attributes within 1: " + str(correct_att_within1_norm))
+            print("Attributes: " + str(correct_att_norm))
 
+            ### seguir aqui!
             print("Validation")
             val_loss, val_acc, _ = test(testmodel=model, data_loader=val_loader, arguments=args)
             print('val acc = %.3f, val loss = %.3f' % (
