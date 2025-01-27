@@ -67,10 +67,20 @@ if __name__ == "__main__":
                                                       path_to_save_files=config_args.path_to_save_csvs + "/Datasets/LIDC-IDRI",
                                                       margin_too_big_size=config_args.margin_too_big_size)
     print(f"Loaded LIDC data for fold {config_args.splitnumber}")
-    numattributes = next(iter(train_loader))[2].shape[1]
+    first_item = next(iter(train_loader))
+    numattributes=first_item[2].shape[1]
+    # train_loader contains x, y_mask, y_attributes, y_mal, sampleID
+    image_shape = first_item[0].shape
+    mask_shape = first_item[1].shape
+    print(f"Image shape: {image_shape}, Mask shape: {mask_shape}")
+    print(f"y_mal shape{first_item[3].shape}, sampleID shape: {first_item[4].shape}")
+    print(f"Attributes shape: {first_item[2].shape}")
     # check numattributes is same size as attr_label_names
     assert numattributes == 8, f"Number of attributes {numattributes} is different from 8"
+    # select correct attribute names:
+
     print("Attributes: " + str(attr_label_names))
+
 
     # get gpu
     pin_memory = torch.cuda.is_available()
@@ -79,40 +89,27 @@ if __name__ == "__main__":
     seed = 1
     torch.manual_seed(seed)
     torch.cuda.manual_seed(seed)
+    np.random.seed(seed)
     logging.basicConfig(stream=sys.stdout, level=logging.INFO)
 
-
+    resize_shape=(config_args.crop_size, config_args.crop_size, config_args.crop_size)
     if config_args.train: ### revise this!!!
-        model = SimplerThreeDCapsNet(input_size=[1, *config_args.resize_shape], numcaps=numattributes, routings=config_args.routings,
+        model = SimplerThreeDCapsNet(input_size=[1, *resize_shape], numcaps=numattributes, routings=config_args.routings,
                              out_dim_caps=config_args.out_dim_caps, activation_fn="sigmoid")
         model.to(device)
         print(model)
 
-        opt_specs = [{'params': model.conv1.parameters(), 'lr': config_args.lr},
-                     {'params': model.primarycaps.parameters(), 'lr': config_args.lr},
-                     {'params': model.digitcaps.parameters(), 'lr': config_args.lr},
-                     {'params': model.decoder.parameters(), 'lr': config_args.lr},
-                     {'params': model.predOutLayers.parameters(), 'lr': config_args.lr},
-                     {'params': model.relu.parameters(), 'lr': config_args.lr},
-                     {'params': model.attrOutLayer0.parameters(), 'lr': config_args.lr},
-                     {'params': model.attrOutLayer1.parameters(), 'lr': config_args.lr},
-                     {'params': model.attrOutLayer2.parameters(), 'lr': config_args.lr},
-                     {'params': model.attrOutLayer3.parameters(), 'lr': config_args.lr},
-                     {'params': model.attrOutLayer4.parameters(), 'lr': config_args.lr},
-                     {'params': model.attrOutLayer5.parameters(), 'lr': config_args.lr},
-                     {'params': model.attrOutLayer6.parameters(), 'lr': config_args.lr},
-                     {'params': model.attrOutLayer7.parameters(), 'lr': config_args.lr}]
-        optimizer = torch.optim.Adam(opt_specs)
-
+        optimizer = torch.optim.Adam(model.parameters(), lr=config_args.lr)
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer, mode='min', factor=0.05, patience=3, verbose=True
         )
 
-        print("training samples: " + str(len(train_loader.dataset)))
-        print("val samples: " + str(len(val_loader.dataset)))
-        print("test samples: " + str(len(test_loader.dataset)))
-        train_samples_with_attrLabels_Loss = torch.randperm(len(train_loader.dataset))[
-                                             :int(config_args.shareAttrLabels * len(train_loader.dataset))]
+        print("Training samples: " + str(len(train_loader.dataset)))
+        print("Val samples: " + str(len(val_loader.dataset)))
+        print("Test samples: " + str(len(test_loader.dataset)))
+        sample_ids = [data[-1] for data in train_loader.dataset]  # Extract sampleID directly from the dataset
+        num_samples = int(config_args.shareAttrLabels * len(sample_ids))  # Number of samples to include
+        train_samples_with_attrLabels_Loss = torch.tensor(np.random.choice(sample_ids, num_samples, replace=False))
         ### not all training samples are assumed to have attribute labels. 
         ### By controlling config_args.shareAttrLabels, you can simulate scenarios where
         ### only a subset of the dataset has attribute labels, mimicking a semi-supervised learning setup
@@ -120,16 +117,16 @@ if __name__ == "__main__":
         # for now we are going to consider all attribute labels
         best_val_bal_acc = 0.0
         datestr = str(datetime.datetime.now())
-        print("this run has datestr " + datestr)
+        print("This run has datestr " + datestr)
         earlyStopping_counter = 0
         earlyStopping_max = 10
         ## consider defining class weights to acount for class imbalance!!!
-        # class weights can be read from config_args.split_number in average_annotations_df 
+        # class weights can be read from config_args.splitnumber in average_annotations_df 
         average_annotations_df = pd.read_csv(os.path.join(config_args.path_to_save_csvs + "/Datasets/LIDC-IDRI", "average_annotations_LIDC-IDRI.csv"))
         # get ordinal_malignancy from average_annotations_df filtering by split_{splitnumber} == train
-        ordinal_malignancy_label_train = average_annotations_df[average_annotations_df["split_" + str(config_args.split_number)] == "train"]["ordinal_malignancy"]
+        ordinal_malignancy_label_train = average_annotations_df[average_annotations_df["split_" + str(config_args.splitnumber)] == "train"]["ordinal_malignancy"]
         classes_array = np.array([int(c) for c in ordinal_malignancy_label_train])
-        class_weights = class_weight.compute_class_weight('balanced', np.unique(classes_array), classes_array)
+        class_weights = class_weight.compute_class_weight(class_weight='balanced', classes=np.unique(classes_array), y=classes_array)
         print(f"{class_weights=}")
         class_weights = (
             torch.from_numpy(class_weights).float().to(device)
@@ -169,6 +166,7 @@ if __name__ == "__main__":
                 earlyStopping_counter += 1
                 if earlyStopping_counter >= earlyStopping_max:
                     print("Early stopping")
+            sys.stdout.flush()
         print("Training finished")
 
     if config_args.test: ### seguir aqui!

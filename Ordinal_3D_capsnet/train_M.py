@@ -5,7 +5,7 @@ Training functions
 import torch
 import numpy as np
 from sklearn.metrics import confusion_matrix
-from loss_M import loss
+from loss_M import total_loss
 import gc
 import os
 from metrics import calculate_metrics
@@ -42,30 +42,20 @@ def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri
         # get the right attributes to pass to the model
 
         x, y_attributes, y_mal = x.to(device, dtype=torch.float), \
-            y_attributes.to(device, dtype=torch.float), y_mal.to(device, dtype=torch.int32)
+            y_attributes.to(device, dtype=torch.float), y_mal.to(device, dtype=torch.int64)
         # y_mask.to(device, dtype=torch.float), \
 
         optim.zero_grad()
         pred_mal, pred_attr = trainmodel(x)
-        print(f"pred_mal raw logit: {pred_mal}")
         pred_mal_ord = np.argmax(pred_mal.cpu().detach().numpy(), axis=1)
-        print(f"pred_mal_ord: {pred_mal_ord}")
-        print(f"y_mal: {y_mal}")
-        print(f"pred_attr: {pred_attr}")
         # pred_mal = torch.squeeze(pred_mal)
 
-        loss, L_pred, L_attr = loss(y_mal, pred_mal, y_mask,
-                                                    y_attributes,
-                                                    pred_attr,
-                                                    1.0,
-                                                    sample_id=sampleID,
-                                                    idx_with_attri=idx_with_attri,
-                                                    max_dist=trainmodel.out_dim_caps,
-                                                    ord_weights=class_weights,
-                                                    device=device,
-                                                    arguments=arguments)
-        print(f"Epoch {epoch}, Batch {i}, Loss: {loss}")
-        print(f"    L_pred: {L_pred}, L_attr: {L_attr}")
+        loss, L_pred, L_attr = total_loss(y=y_mal, y_pred=pred_mal,
+                                        attr_gt=y_attributes,attr_pred=pred_attr,
+                                        lam_attr=1.0,sample_id=sampleID,
+                                        idx_with_attri=idx_with_attri,
+                                        ord_weights=class_weights,
+                                        device=device,arguments=arguments)
 
         loss.backward()
         optim.step()

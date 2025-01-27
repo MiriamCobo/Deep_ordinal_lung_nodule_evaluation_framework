@@ -47,7 +47,7 @@ class DenseCapsule(nn.Module):
         # torch.randn returns tensor filled with random numbers from a normal distribution with mean 0 and variance 1 
         # this weight is a learnable parameter
         # weight.size = [out_num_caps, in_num_caps, out_dim_caps, in_dim_caps]
-        # i.e., weight_size = [8, 54912, 16, 8]
+        # i.e., weight_size = [8, 54872, 16, 8]
         # Scaling by 0.01 keeps the initial values small, making training more stable
         # Xavier or He initialization could be tested potentially too
         self.activation_fn = activation_fn
@@ -60,12 +60,12 @@ class DenseCapsule(nn.Module):
         # => x_hat.size =[batch, out_num_caps, in_num_caps, out_dim_caps]
         x_hat = torch.squeeze(torch.matmul(self.weight, x[:, None, :, :, None]), dim=-1)
         # x[:, None, :, :, None] expands x to size [batch, 1, in_num_caps, in_dim_caps, 1]
-        # i.e. s has size [batch, 1, 54912, 8, 1]
+        # i.e. s has size [batch, 1, 54872, 8, 1]
         # intermediate size = [batch, out_num_caps, in_num_caps, out_dim_caps, 1]
         # sequeeze reoves the singleton dimension at the end (dim = -1)
         # x_hat=Weight⋅Input Capsule
         # x_hat.size = [batch, out_num_caps, in_num_caps, out_dim_caps]
-        # i.e. x_hat has size [batch, 8, 54912, 16]
+        # i.e. x_hat has size [batch, 8, 54872, 16]
 
         # In forward pass, `x_hat_detached` = `x_hat`;
         # In backward, no gradient can flow from `x_hat_detached` back to `x_hat`.
@@ -130,7 +130,7 @@ class DenseCapsule(nn.Module):
                 # torch.sum(outputs * x_hat_detached, dim=-1) size = [batch, out_num_caps, in_num_caps]
                 # -1 indicates summation along the last dimension, out_dim_caps
                 # b size = [batch, out_num_caps, in_num_caps]
-                # so b is [batch, 16, 54912]
+                # so b is [batch, 16, 54872]
         return torch.squeeze(outputs, dim=-2)
     # sequeeze removes the singleton dimension at the end (dim = -2)
     # outputs.size = [batch, out_num_caps, out_dim_caps]
@@ -140,7 +140,7 @@ class DenseCapsule(nn.Module):
 # (in this case, in_dim_caps = 8). 
 # in_num_caps determines how many capsules (from the previous layer) contribute to the 
 # routing process in the DenseCapsule layer.
-# The DenseCapsule layer computes a relationship between each input capsule (54912 total)
+# The DenseCapsule layer computes a relationship between each input capsule (54872 total)
 # and the output capsules (out_num_caps, e.g., 8), using routing-by-agreement.
 
 

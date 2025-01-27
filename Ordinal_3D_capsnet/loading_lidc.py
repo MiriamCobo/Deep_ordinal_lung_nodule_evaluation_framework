@@ -444,6 +444,10 @@ def normalize_attribute_labels(labels):
     ### Index 9-24: Mean and standard deviation of the above attributes across all annotators.
     ### Index 25: Mean malignancy rating (np.mean(nod_mal)).
     ### Index 26: Standard deviation of malignancy ratings (np.std(nod_mal)).
+def select_labels(attr_label_names):
+    # return in attr_label_names the labels that are going to be used, i.e.,
+    # 9, 11, 13, 15, 17, 19, 21, 23
+    return [attr_label_names[9], attr_label_names[11], attr_label_names[13], attr_label_names[15], attr_label_names[17], attr_label_names[19], attr_label_names[21], attr_label_names[23]]
 
 def load_h5_data(filepath, normalize_labels_func):
     """
@@ -464,12 +468,20 @@ def load_h5_data(filepath, normalize_labels_func):
         ids = np.array(h5f['id']).squeeze() # to get instead of [id] just id
         attr_label_names = [name.decode("utf-8") for name in h5f.attrs["label_names"]]
     
+    # Ensure img_data has a channel dimension
+    if len(img_data.shape) == 4:  # If img_data is [N, D, H, W]
+        img_data = np.expand_dims(img_data, axis=1)  # Add channel dimension to make it [N, 1, D, H, W]
+
+    # Ensure mask_data has a channel dimension
+    if len(mask_data.shape) == 4:  # If mask_data is [N, D, H, W]
+        mask_data = np.expand_dims(mask_data, axis=1)  # Add channel dimension to make it [N, 1, D, H, W]
+    
     # Process data into a list of tuples
     dataset = [
         (img_data[i], mask_data[i], normalize_labels_func(attr_labels[i]), mal_labels[i], ids[i])
         for i in range(img_data.shape[0])
     ]
-    return dataset, attr_label_names
+    return dataset, select_labels(attr_label_names)
 
 def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber, margin_too_big_size):
     # first check if h5 files exist

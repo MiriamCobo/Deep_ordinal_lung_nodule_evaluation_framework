@@ -12,7 +12,7 @@ path_to_save_LIDC_IDRI = os.path.join(path_to_save_files, "Datasets", "LIDC-IDRI
 if not os.path.exists(path_to_save_LIDC_IDRI):
         os.makedirs(path_to_save_LIDC_IDRI)
 
-splitnumber = 2 ## change splitnumber to load all the 5 fold
+splitnumber = 3 ## change splitnumber to load all the 5 fold
 batch_size = 4
 crop_size = 48
 margin_too_big_size = 2

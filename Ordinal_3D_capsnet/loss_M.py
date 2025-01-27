@@ -9,14 +9,11 @@ from dlordinal.losses import BinomialCrossEntropyLoss
 from monai.losses import DiceLoss
 
 
-def loss(y, y_pred, attr_gt, attr_pred, lam_attr,
+def total_loss(y, y_pred, attr_gt, attr_pred, lam_attr,
                sample_id, idx_with_attri, ord_weights, device, arguments):
     # L_recon = nn.MSELoss()(x_recon, x) # we can improve this loss: DiceLoss
 
     L_pred = BinomialCrossEntropyLoss(num_classes=3, weight=ord_weights).to(device)(y_pred, y)
-    
-    # binomial_loss_fn = BinomialUnimodal_MSE_Loss_K3()
-    # L_pred = binomial_loss_fn(y_pred, y)
 
     batchidx_with_attri = []
     for i in range(len(sample_id)):

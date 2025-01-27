@@ -126,27 +126,26 @@ class ThreeDCapsNet(nn.Module):
 
 
 class SimplerThreeDCapsNet(nn.Module):
-    def __init__(self, input_size, numcaps, routings, out_dim_caps, activation_fn, numProtos):
+    def __init__(self, input_size, numcaps, routings, out_dim_caps, activation_fn):
         super(SimplerThreeDCapsNet, self).__init__()
         self.input_size = input_size
         self.numcaps = numcaps # this is the number of attributes, i.e., 8
         self.routings = routings
         self.out_dim_caps = out_dim_caps
-        self.numProtos = numProtos
 
         # Layer 1: Just a conventional Conv3D layer, there is only one channel
         self.conv1 = nn.Sequential(
             nn.Conv3d(in_channels=input_size[0], out_channels=64, kernel_size=7, stride=1, padding=0),
-            nn.ReLu(inplace=True)
+            nn.ReLU(inplace=True)
         ) # output size (B, 64, 42, 42)
 
         # Layer 2: Conv3D layer with `squash` activation, then reshape to [None, num_caps, dim_caps]
         self.primarycaps = PrimaryCapsule(64, 64, 8, kernel_size=5, stride=2, padding=0)
         # basically this is a Conv3D with squash and reshaping the output
-        # (B, 64, 19, 19), then resizing to (B, 54912, 8)
+        # (B, 64, 19, 19, 19), then resizing to (B, 54872, 8)
 
         # Layer 3: Capsule layer. Routing algorithm works here.
-        self.digitcaps = DenseCapsule(in_num_caps=54912, in_dim_caps=8,
+        self.digitcaps = DenseCapsule(in_num_caps=54872, in_dim_caps=8,
                                         out_num_caps=numcaps, out_dim_caps=out_dim_caps, routings=routings,
                                         activation_fn=activation_fn) # out_dim_caps is 16 in the original implementation
         # output shape is (B, out_num_caps, out_dim_caps), i.e., (B, 8, 16)

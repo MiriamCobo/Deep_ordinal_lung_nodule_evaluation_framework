@@ -19,7 +19,7 @@ def calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre, beta_rec):
     precision, recall = {}, {}
     tp, fp, fn, tn = {}, {}, {}, {}
     metrics = {cls: {"TP": 0, "FP": 0, "FN": 0, "TN": 0, "recall": 0.0, "precision": 0.0} for cls in unique_classes}
-
+    print("unique_classes", unique_classes)
     # Calculate TP, FP, FN for each class
     for cls in unique_classes:
         tp[cls] = np.sum((y_true_classes == cls) & (y_pred_classes == cls))  # True positives
@@ -40,8 +40,7 @@ def calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre, beta_rec):
         metrics[cls]["precision"] = precision
 
         # Sanity check: Sum of TP, FP, FN, TN must equal the total number of samples
-        assert tp + fp + fn + tn == n_samples, f"Sanity check failed for class {cls}"
-    
+        assert tp[cls] + fp[cls] + fn[cls] + tn[cls] == n_samples, f"Sanity check failed for class {cls}"
     # Weighted Precision and Recall
     weighted_precision = sum(beta_pre[cls] * precision[cls] for cls in unique_classes) / sum(beta_pre[cls] for cls in unique_classes)
     weighted_recall = sum(beta_rec[cls] * recall[cls] for cls in unique_classes) / sum(beta_rec[cls] for cls in unique_classes)
@@ -80,27 +79,31 @@ def calculate_metrics(y_true, y_pred):
     # Convert one-hot encoded labels to class indices
     if len(y_true.shape) > 1:
         y_true_classes = np.argmax(y_true, axis=1)
+    else:
+        y_true_classes = y_true
     if len(y_pred.shape) > 1:
         y_pred_classes = np.argmax(y_pred, axis=1)
+    else:
+        y_pred_classes = y_pred
 
     # Calculate metrics
     accuracy = accuracy_score(y_true_classes, y_pred_classes)
     balanced_accuracy = balanced_accuracy_score(y_true_classes, y_pred_classes)
-    mae = mean_absolute_error(y_true_classes - y_pred_classes)
+    mae = mean_absolute_error(y_true_classes, y_pred_classes)
     # uoc_index
     uoc_index_values = uoc_index(y_true_classes, y_pred_classes)
     usual_metrics= {"accuracy": accuracy, "balanced_accuracy": balanced_accuracy, "mae": mae, "uoc_index": uoc_index_values}
     # for clinical applicability calculate precision, recall
     # first all betas equal to 1
-    beta_pre_1 = {-1: 1, 0: 1, 1: 1}
-    beta_rec_1 = {-1: 1, 0: 1, 1: 1}
+    beta_pre_1 = {0: 1, 1: 1, 2: 1}
+    beta_rec_1 = {0: 1, 1: 1, 2: 1}
     results_1 = calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre_1, beta_rec_1)
     # second conservative strategy on negative class and aggresive strategy on positive class
-    beta_pre_c_a = {-1: 2, 0: 1, 1: 1}
-    beta_rec_c_a = {-1: 1, 0: 1, 1: 2}
+    beta_pre_c_a = {0: 2, 1: 1, 2: 1}
+    beta_rec_c_a = {0: 1, 1: 1, 2: 2}
     results_c_a = calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre_c_a, beta_rec_c_a)
     # third aggresive strategy on both negative and positive class
-    beta_pre_a_a = {-1: 2, 0: 1, 1: 2}
-    beta_rec_a_a = {-1: 1, 0: 1, 1: 1}
+    beta_pre_a_a = {0: 2, 1: 1, 2: 2}
+    beta_rec_a_a = {0: 1, 1: 1, 2: 1}
     results_a_a = calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre_a_a, beta_rec_a_a)
     return usual_metrics, results_1, results_c_a, results_a_a
