@@ -437,6 +437,13 @@ def normalize_attribute_labels(labels):
         (labels[21] - 1) / 4.0,
         (labels[23] - 1) / 4.0
     ])
+    ### Index 0-8: Individual ratings for attributes such as subtlety, internal structure,
+    ###  calcification, sphericity, margin, lobulation, spiculation, texture, and malignancy
+    ###  from a single annotator. Stored in raw, as individual values provided by each annotator
+    ### Agregated statistics in scalar values: mean and SD:
+    ### Index 9-24: Mean and standard deviation of the above attributes across all annotators.
+    ### Index 25: Mean malignancy rating (np.mean(nod_mal)).
+    ### Index 26: Standard deviation of malignancy ratings (np.std(nod_mal)).
 
 def load_h5_data(filepath, normalize_labels_func):
     """

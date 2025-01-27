@@ -9,7 +9,7 @@ from dlordinal.losses import BinomialCrossEntropyLoss
 from monai.losses import DiceLoss
 
 
-def loss(y, y_pred, x, attr_gt, attr_pred, lam_attr,
+def loss(y, y_pred, attr_gt, attr_pred, lam_attr,
                sample_id, idx_with_attri, ord_weights, device, arguments):
     # L_recon = nn.MSELoss()(x_recon, x) # we can improve this loss: DiceLoss
 
