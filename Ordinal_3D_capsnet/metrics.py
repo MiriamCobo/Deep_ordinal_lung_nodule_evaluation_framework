@@ -19,7 +19,6 @@ def calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre, beta_rec):
     precision, recall = {}, {}
     tp, fp, fn, tn = {}, {}, {}, {}
     metrics = {cls: {"TP": 0, "FP": 0, "FN": 0, "TN": 0, "recall": 0.0, "precision": 0.0} for cls in unique_classes}
-    print("unique_classes", unique_classes)
     # Calculate TP, FP, FN for each class
     for cls in unique_classes:
         tp[cls] = np.sum((y_true_classes == cls) & (y_pred_classes == cls))  # True positives

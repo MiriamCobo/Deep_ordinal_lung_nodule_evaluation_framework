@@ -96,8 +96,8 @@ def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri
             if at == 2:
                 a_labels = [1, 2, 3, 4, 5, 6]
         attr_confusion_matrix = confusion_matrix(
-            np.rint(all_true_attr[:, at].cpu().detach().numpy()),
-            np.rint(all_pred_attr[:, at].cpu().detach().numpy()),
+            np.rint(all_true_attr[:, at]),
+            np.rint(all_pred_attr[:, at]),
             labels=a_labels)
         correct_att_within1[at] += sum(np.diagonal(attr_confusion_matrix, offset=0)) + \
                             sum(np.diagonal(attr_confusion_matrix, offset=1)) + \

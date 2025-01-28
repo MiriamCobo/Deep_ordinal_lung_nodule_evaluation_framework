@@ -138,10 +138,10 @@ if __name__ == "__main__":
                 model, train_loader, config_args, epoch=ep, optim=optimizer,
                 idx_with_attri=train_samples_with_attrLabels_Loss, class_weights=class_weights,
                 device=device)
-            print(f"Accuracy {usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {usual_metrics_mal['balanced_accuracy']:.3f}")
-            print(f"Mean Absolute Error {usual_metrics_mal['mae']:.3f}, UOC Index {usual_metrics_mal['uoc_index']:.3f}")
-            print("Attributes within 1: " + str(correct_att_within1_norm))
-            print("Attributes: " + str(correct_att_norm))
+            print(f"Training Accuracy {usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {usual_metrics_mal['balanced_accuracy']:.3f}")
+            print(f"Training Mean Absolute Error {usual_metrics_mal['mae']:.3f}, UOC Index {usual_metrics_mal['uoc_index']:.3f}")
+            print("Training Attributes within 1: " + str(correct_att_within1_norm))
+            print("Training Attributes: " + str(correct_att_norm))
 
             ### seguir aqui!
             print("Validation")
@@ -149,14 +149,16 @@ if __name__ == "__main__":
                                              data_loader=val_loader, attr_label_names = attr_label_names, 
                                              arguments=config_args, class_weights=class_weights,
                                              device=device)
-            print('val total loss = %.3f, val pred loss = %.3f, val attribute loss' % (
+            print('val total loss = %.3f, val pred loss = %.3f, val attribute loss = %.3f' % (
                 val_loss_all['total'], val_loss_all['pred'], val_loss_all['attr']))
             scheduler.step(val_loss_all['total'])
 
             print(f"Learning Rate: {optimizer.param_groups[0]['lr']}")
             val_bal_acc = val_usual_metrics_mal['balanced_accuracy']
-            print(f"Accuracy {val_usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {val_bal_acc:.3f}")
-            print(f"Mean Absolute Error {val_usual_metrics_mal['mae']:.3f}, UOC Index {val_usual_metrics_mal['uoc_index']:.3f}")
+            print(f"Validation Accuracy {val_usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {val_bal_acc:.3f}")
+            print(f"Validation Mean Absolute Error {val_usual_metrics_mal['mae']:.3f}, UOC Index {val_usual_metrics_mal['uoc_index']:.3f}")
+            print("Validation Attributes within 1: " + str(val_correct_att_within1_norm))
+            print("Validation Attributes: " + str(val_correct_att_norm))
             if val_bal_acc > best_val_bal_acc:
                 best_val_bal_acc = val_bal_acc
                 earlyStopping_counter = 0
@@ -177,10 +179,8 @@ if __name__ == "__main__":
         path = config_args.model_path
         model = torch.load(path)
 
-        print("PE_test_acc (Testing accuracy with use of prototypes): " + str(test_acc))
-        print("PE_test_attr_acc: " + str(test_attracc))
-        print("dc without exchange:" + str(test_dc))
-        _, test_acc, te_attr_acc = test_lidc(testmodel=model, data_loader=test_loader, arguments=config_args)
+        path_to_save_conf_matrix = config_args.path_to_save_csvs + "/Results" + "conf_matrix_test_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".png"
+        _, test_acc, te_attr_acc = test_lidc(testmodel=model, data_loader=test_loader, arguments=config_args, path_to_save_figs=path_to_save_conf_matrix)
         print('test acc = %.4f (within 1 score)' % test_acc)
         print("attr test acc = " + str(te_attr_acc))
 sys.stdout.close()

@@ -206,9 +206,7 @@ def load_lungAmbition(df_merged, batch_size, spatial_size=[48, 48, 48], shuffle=
     loader = DataLoader(
         dataset,
         batch_size=batch_size,
-        shuffle=shuffle,
-        num_workers=2,
-        pin_memory=torch.cuda.is_available()
+        shuffle=shuffle
     )
 
     return loader
