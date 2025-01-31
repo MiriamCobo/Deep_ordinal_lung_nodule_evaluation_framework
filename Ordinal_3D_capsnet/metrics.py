@@ -1,7 +1,8 @@
 import numpy as np
 import pandas as pd
-from sklearn.metrics import accuracy_score, balanced_accuracy_score, mean_absolute_error
+from sklearn.metrics import accuracy_score, balanced_accuracy_score, mean_absolute_error, cohen_kappa_score
 from imbalanced_ordinal_metric import imbalanced_ordinal_classification_index, uoc_index
+
 
 def calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre, beta_rec):
     """
@@ -91,7 +92,8 @@ def calculate_metrics(y_true, y_pred):
     mae = mean_absolute_error(y_true_classes, y_pred_classes)
     # uoc_index
     uoc_index_values = uoc_index(y_true_classes, y_pred_classes)
-    usual_metrics= {"accuracy": accuracy, "balanced_accuracy": balanced_accuracy, "mae": mae, "uoc_index": uoc_index_values}
+    qwk = cohen_kappa_score(y_true_classes, y_pred_classes, weights="quadratic")
+    usual_metrics= {"accuracy": accuracy, "balanced_accuracy": balanced_accuracy, "mae": mae, "uoc_index": uoc_index_values, "qwk": qwk}
     # for clinical applicability calculate precision, recall
     # first all betas equal to 1
     beta_pre_1 = {0: 1, 1: 1, 2: 1}

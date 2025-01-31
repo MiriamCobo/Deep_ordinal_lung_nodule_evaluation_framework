@@ -108,18 +108,20 @@ def train_test_val_split_data():
                     "n_annotations": n_annotations,
                     **means_stds
                 }])], ignore_index=True)
-    # create a new column ordinal_malignancy in average_annotations_df, such that
-    # ordinal_malignancy = 0 if mean_malignancy < 2.5
-    # ordinal_malignancy = 1 if 2.5 <= mean_malignancy <= 3.5
-    # ordinal_malignancy = 2 if mean_malignancy > 3.5
-    average_annotations_df["ordinal_malignancy"] = average_annotations_df["mean_malignancy"].apply(
+    # create a new column ordinal_malignancy_3classes in average_annotations_df, such that
+    # ordinal_malignancy_3classes = 0 if mean_malignancy < 2.5
+    # ordinal_malignancy_3classes = 1 if 2.5 <= mean_malignancy <= 3.5
+    # ordinal_malignancy_3classes = 2 if mean_malignancy > 3.5
+    average_annotations_df["ordinal_malignancy_3classes"] = average_annotations_df["mean_malignancy"].apply(
         lambda x: 0 if x < 2.5 else 1 if 2.5 <= x <= 3.5 else 2)
-    # create 5 fold cross validation based on ordinal_malignancy for stratification
+    average_annotations_df["ordinal_malignancy_4classes"] = average_annotations_df["mean_malignancy"].apply(
+        lambda x: 0 if x < 2.5 else 1 if 2.5 <= x < 3 else 2 if 3 <= x <= 3.5 else 3)
+    # create 5 fold cross validation based on ordinal_malignancy_3classes for stratification
     # Initialize StratifiedKFold for 5-fold cross-validation
     skf = StratifiedKFold(n_splits=5, shuffle=False)
     # Create columns for splits
     for fold, (train_idx, test_idx) in enumerate(
-        skf.split(average_annotations_df, average_annotations_df["ordinal_malignancy"])
+        skf.split(average_annotations_df, average_annotations_df["ordinal_malignancy_3classes"])
     ):
         split_column_name = f"split_{fold + 1}"
         average_annotations_df[split_column_name] = "none"  # Default to none
@@ -130,7 +132,7 @@ def train_test_val_split_data():
         train_data_idx, val_data_idx = train_test_split(
             train_data.index,
             test_size=0.1,  # 10% validation set
-            stratify=train_data["ordinal_malignancy"],
+            stratify=train_data["ordinal_malignancy_3classes"],
             random_state=1
         )
 
@@ -281,7 +283,7 @@ def save_to_h5(data, filename, label_names, mode="w"):
         h5f["id"].resize(h5f["id"].shape[0] + id_data.shape[0], axis=0)
         h5f["id"][-id_data.shape[0]:] = id_data
 
-def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, margin_too_big_size):
+def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, margin_too_big_size, number_ord_classes):
     # read splits and save to csv if they do not exist
     if not os.path.exists(os.path.join(path_to_save_files, "all_annotations_LIDC-IDRI.csv")) and not os.path.exists(os.path.join(path_to_save_files, "average_annotations_LIDC-IDRI.csv")):
         print("Generate train, val, test splits")
@@ -295,7 +297,7 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, 
         all_annotations_df = pd.read_csv(os.path.join(path_to_save_files, "all_annotations_LIDC-IDRI.csv"))
         average_annotations_df = pd.read_csv(os.path.join(path_to_save_files, "average_annotations_LIDC-IDRI.csv"))
     # assert splitnumber is between 1-5
-    assert 1 <= splitnumber <= 5, f"splitnumber must be between 1 and 5, but got {splitnumber}"
+    assert 1 <= splitnumber <= 5, "splitnumber must be between 1 and 5"
     print("Create hdf5 files for split", splitnumber)
     # create lists to store images before saving to hdf5
     train_data = []
@@ -352,12 +354,12 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, 
                         labels.extend(row[list_average_keys].values[0].tolist())
                         # convert labels to numpy array
                         labels = np.array(labels)
-                        ordinal_malignancy_value = row["ordinal_malignancy"].values[0]
+                        ordinal_malignancy_value = row[f"ordinal_malignancy_{number_ord_classes}classes"].values[0]
                         train_data.append({"image": new_img, "mask": new_mask, "label": labels, 
                                       "ordinal_malignancy":np.array(ordinal_malignancy_value), "id": np.array(global_id_0)})
                         if len(train_data) >= 10:
                             train_batch_index += 1
-                            save_to_h5(train_data, f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+                            save_to_h5(train_data, f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5", label_names_list)
                             train_data.clear()
                             gc.collect()
                 else:
@@ -385,12 +387,12 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, 
                         labels.extend(row[list_average_keys].values[0].tolist())
                         # convert labels to numpy array
                         labels = np.array(labels)
-                        ordinal_malignancy_value = row["ordinal_malignancy"].values[0]
+                        ordinal_malignancy_value = row[f"ordinal_malignancy_{number_ord_classes}classes"].values[0]
                         val_data.append({"image": new_img, "mask": new_mask, "label": labels, 
                                     "ordinal_malignancy":np.array(ordinal_malignancy_value), "id": np.array(global_id_0)})
                         if len(val_data) >= 10:
                             val_batch_index += 1
-                            save_to_h5(val_data, f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+                            save_to_h5(val_data, f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5", label_names_list)
                             val_data.clear()
                             gc.collect()
                     else:
@@ -399,23 +401,23 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, 
                         labels.extend(row[list_average_keys].values[0].tolist())
                         # convert labels to numpy array
                         labels = np.array(labels)
-                        ordinal_malignancy_value = row["ordinal_malignancy"].values[0]
+                        ordinal_malignancy_value = row[f"ordinal_malignancy_{number_ord_classes}classes"].values[0]
                         test_data.append({"image": new_img, "mask": new_mask, "label": labels, 
                                         "ordinal_malignancy":np.array(ordinal_malignancy_value), "id": np.array(global_id_0)})
                             # print(f"Saved nodule with global_id_0 {global_id_0} in test_data")
                         if len(test_data) >= 10:
                             test_batch_index += 1
-                            save_to_h5(test_data, f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+                            save_to_h5(test_data, f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5", label_names_list)
                             test_data.clear()
                             gc.collect()
                         
     # save to hdf5
     if train_data:
-        save_to_h5(train_data, f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+        save_to_h5(train_data, f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5", label_names_list)
     if val_data:
-        save_to_h5(val_data, f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+        save_to_h5(val_data, f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5", label_names_list)
     if test_data:
-        save_to_h5(test_data, f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}.h5", label_names_list)
+        save_to_h5(test_data, f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5", label_names_list)
 
 def normalize_attribute_labels(labels):
     """
@@ -444,10 +446,6 @@ def normalize_attribute_labels(labels):
     ### Index 9-24: Mean and standard deviation of the above attributes across all annotators.
     ### Index 25: Mean malignancy rating (np.mean(nod_mal)).
     ### Index 26: Standard deviation of malignancy ratings (np.std(nod_mal)).
-def select_labels(attr_label_names):
-    # return in attr_label_names the labels that are going to be used, i.e.,
-    # 9, 11, 13, 15, 17, 19, 21, 23
-    return [attr_label_names[9], attr_label_names[11], attr_label_names[13], attr_label_names[15], attr_label_names[17], attr_label_names[19], attr_label_names[21], attr_label_names[23]]
 
 def load_h5_data(filepath, normalize_labels_func):
     """
@@ -468,40 +466,32 @@ def load_h5_data(filepath, normalize_labels_func):
         ids = np.array(h5f['id']).squeeze() # to get instead of [id] just id
         attr_label_names = [name.decode("utf-8") for name in h5f.attrs["label_names"]]
     
-    # Ensure img_data has a channel dimension
-    if len(img_data.shape) == 4:  # If img_data is [N, D, H, W]
-        img_data = np.expand_dims(img_data, axis=1)  # Add channel dimension to make it [N, 1, D, H, W]
-
-    # Ensure mask_data has a channel dimension
-    if len(mask_data.shape) == 4:  # If mask_data is [N, D, H, W]
-        mask_data = np.expand_dims(mask_data, axis=1)  # Add channel dimension to make it [N, 1, D, H, W]
-    
     # Process data into a list of tuples
     dataset = [
         (img_data[i], mask_data[i], normalize_labels_func(attr_labels[i]), mal_labels[i], ids[i])
         for i in range(img_data.shape[0])
     ]
-    return dataset, select_labels(attr_label_names)
+    return dataset, attr_label_names
 
-def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber, margin_too_big_size):
+def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber, margin_too_big_size, number_ord_classes):
     # first check if h5 files exist
-    if not (os.path.isfile(f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}.h5") 
-        and os.path.isfile(f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}.h5") and os.path.isfile(f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}.h5")):
+    if not (os.path.isfile(f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5") 
+        and os.path.isfile(f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5") and os.path.isfile(f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5")):
         # generate the dataset
-        print(f"Error! h5 file does not exist for split {splitnumber}. Call again to generate dataset.")
-        # generate_dataset_train_test_val(path_to_save_files, splitnumber, resize_shape, margin_too_big_size)
-        # print("Dataset generated.")
+        print("Generating dataset...")
+        generate_dataset_train_test_val(path_to_save_files, splitnumber, resize_shape, margin_too_big_size, number_ord_classes)
+        print("Dataset generated.")
     # Load datasets
     train_dataset, attr_label_names = load_h5_data(
-        filepath=f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}.h5",
+        filepath=f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5",
         normalize_labels_func=normalize_attribute_labels
     )
     val_dataset, _ = load_h5_data(
-        filepath=f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}.h5",
+        filepath=f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5",
         normalize_labels_func=normalize_attribute_labels
     )
     test_dataset, _ = load_h5_data(
-        filepath=f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}.h5",
+        filepath=f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5",
         normalize_labels_func=normalize_attribute_labels
     )
     # Create DataLoaders

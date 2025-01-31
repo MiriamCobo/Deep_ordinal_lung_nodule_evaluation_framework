@@ -13,7 +13,7 @@ def total_loss(y, y_pred, attr_gt, attr_pred, lam_attr,
                sample_id, idx_with_attri, ord_weights, device, arguments):
     # L_recon = nn.MSELoss()(x_recon, x) # we can improve this loss: DiceLoss
 
-    L_pred = BinomialCrossEntropyLoss(num_classes=3, weight=ord_weights).to(device)(y_pred, y)
+    L_pred = BinomialCrossEntropyLoss(num_classes=3, weight=ord_weights, eta=0.8).to(device)(y_pred, y)
 
     batchidx_with_attri = []
     for i in range(len(sample_id)):
@@ -21,7 +21,7 @@ def total_loss(y, y_pred, attr_gt, attr_pred, lam_attr,
             batchidx_with_attri.append(i)
     L_attr = 0.0
     for i in range(attr_gt.shape[-1]):
-        L_attr += nn.MSELoss()(attr_pred[batchidx_with_attri, i], attr_gt[batchidx_with_attri, i])
+        L_attr += nn.MSELoss().to(device)(attr_pred[batchidx_with_attri, i], attr_gt[batchidx_with_attri, i])
 
         total_loss = L_pred + lam_attr * L_attr
         

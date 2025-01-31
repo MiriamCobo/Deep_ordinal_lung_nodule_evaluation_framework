@@ -36,7 +36,7 @@ class DenseCapsule(nn.Module):
     :param routings: number of iterations for the routing algorithm
     """
 
-    def __init__(self, in_num_caps, in_dim_caps, out_num_caps, out_dim_caps, routings=3, activation_fn="softmax"):
+    def __init__(self, in_num_caps, in_dim_caps, out_num_caps, out_dim_caps, device, routings=3, activation_fn="softmax"):
         super(DenseCapsule, self).__init__()
         self.in_num_caps = in_num_caps
         self.in_dim_caps = in_dim_caps
@@ -51,6 +51,7 @@ class DenseCapsule(nn.Module):
         # Scaling by 0.01 keeps the initial values small, making training more stable
         # Xavier or He initialization could be tested potentially too
         self.activation_fn = activation_fn
+        self.device = device
 
     def forward(self, x):
         # x.size=[batch, in_num_caps, in_dim_caps]
@@ -75,7 +76,7 @@ class DenseCapsule(nn.Module):
 
         # The prior for coupling coefficient, initialized as zeros.
         # b.size = [batch, out_num_caps, in_num_caps]
-        b = Variable(torch.zeros(x.size(0), self.out_num_caps, self.in_num_caps)).cuda()
+        b = torch.zeros(x.size(0), self.out_num_caps, self.in_num_caps, device=self.device)
         # the coupling coefficients are critical in routing-by-agreement algorithm
         # Initializes all logits to 0, meaning that all input capsules 
         # are initially equally "coupled" to all output capsules

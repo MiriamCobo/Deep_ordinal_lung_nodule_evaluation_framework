@@ -16,6 +16,11 @@ from test_M import val_lidc, test_lidc
 import pandas as pd
 from sklearn.utils import class_weight
 import logging
+from plots import plot_training_metrics
+# for paralelization
+import torch.optim as optim
+import torch.distributed as dist
+from torch.nn.parallel import DistributedDataParallel as DDP
 
 torch.cuda.empty_cache()
 
@@ -40,19 +45,17 @@ if __name__ == "__main__":
         raise TypeError(
             "Please specify, whether you want to run the training or testing code by setting the parameter --train=True or --test=True")
     
-    # create from config_args.path_to_save_csvs subpaths to save data and results
-    if not os.path.exists(config_args.path_to_save_csvs):
-        os.makedirs(config_args.path_to_save_csvs)
-    if not os.path.exists(config_args.path_to_save_csvs + "/Model"):
-        os.makedirs(config_args.path_to_save_csvs + "/Model")
-    if not os.path.exists(config_args.path_to_save_csvs + "/Results"):
-        os.makedirs(config_args.path_to_save_csvs + "/Results")
-    if not os.path.exists(config_args.path_to_save_csvs + "/Datasets"):
-        os.makedirs(config_args.path_to_save_csvs + "/Datasets")
-    if not os.path.exists(config_args.path_to_save_csvs + "/Datasets/LIDC-IDRI"):
-        os.makedirs(config_args.path_to_save_csvs + "/Datasets/LIDC-IDRI")
+    # create from config_args.path_to_save_outputs subpaths to save data and results
+    if not os.path.exists(config_args.path_to_save_outputs):
+        os.makedirs(config_args.path_to_save_outputs)
+    if not os.path.exists(config_args.path_to_save_outputs + "/Model"):
+        os.makedirs(config_args.path_to_save_outputs + "/Model")
+    if not os.path.exists(config_args.path_to_save_outputs + "/Results"):
+        os.makedirs(config_args.path_to_save_outputs + "/Results")
+    if not os.path.exists(config_args.path_to_save_dataset):
+        os.makedirs(config_args.path_to_save_dataset)
     # save output files in sys file
-    sys.stdout = open(os.path.join(config_args.path_to_save_csvs, config_args.name_output_file), mode='w')
+    sys.stdout = open(os.path.join(config_args.path_to_save_outputs, config_args.name_output_file), mode='w')
     original_stdout = sys.stdout
     print(config_args)# save prints in a txt file
     # Confirm the selected mode
@@ -64,8 +67,9 @@ if __name__ == "__main__":
     train_loader, val_loader, test_loader, attr_label_names = load_lidc(batch_size=config_args.batch_size,
                                                       resize_shape=config_args.crop_size,
                                                       splitnumber=config_args.splitnumber,
-                                                      path_to_save_files=config_args.path_to_save_csvs + "/Datasets/LIDC-IDRI",
-                                                      margin_too_big_size=config_args.margin_too_big_size)
+                                                      path_to_save_files=config_args.path_to_save_dataset,
+                                                      margin_too_big_size=config_args.margin_too_big_size, 
+                                                      number_ord_classes=config_args.number_ord_classes)
     print(f"Loaded LIDC data for fold {config_args.splitnumber}")
     first_item = next(iter(train_loader))
     numattributes=first_item[2].shape[1]
@@ -83,9 +87,17 @@ if __name__ == "__main__":
 
 
     # get gpu
-    pin_memory = torch.cuda.is_available()
-    str_cuda="cuda:0"
-    device = torch.device(str_cuda if torch.cuda.is_available() else "cpu")
+    # str_cuda=config_args.gpu_device
+    # device = torch.device(str_cuda if torch.cuda.is_available() else "cpu")
+    # paralelization
+    # Initialize process group
+    dist.init_process_group(backend='nccl')
+
+    # Set up device
+    rank = dist.get_rank()
+    torch.cuda.set_device(rank)
+    device = torch.device(f"cuda:{rank}")
+
     seed = 1
     torch.manual_seed(seed)
     torch.cuda.manual_seed(seed)
@@ -93,15 +105,17 @@ if __name__ == "__main__":
     logging.basicConfig(stream=sys.stdout, level=logging.INFO)
 
     resize_shape=(config_args.crop_size, config_args.crop_size, config_args.crop_size)
+    all_epochs_metrics = pd.DataFrame(columns=['epoch', 'train_loss', 'train_acc', 'train_bal_acc', 'train_mae', 'train_uoc_index', 'train_QWK', 'train_correct_att_within1_norm', 'train_correct_att_norm', 'val_loss', 'val_acc', 'val_bal_acc', 'val_mae', 'val_uoc_index', 'val_QWK', 'val_correct_att_within1_norm', 'val_correct_att_norm'])
     if config_args.train: ### revise this!!!
         model = SimplerThreeDCapsNet(input_size=[1, *resize_shape], numcaps=numattributes, routings=config_args.routings,
-                             out_dim_caps=config_args.out_dim_caps, activation_fn="sigmoid")
+                             out_dim_caps=config_args.out_dim_caps, activation_fn="sigmoid", device=device)
         model.to(device)
+        model = DDP(model, device_ids=[rank])
         print(model)
 
-        optimizer = torch.optim.Adam(model.parameters(), lr=config_args.lr)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=config_args.lr, weight_decay=0.0001, amsgrad=True)
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            optimizer, mode='min', factor=0.05, patience=3, verbose=True
+            optimizer, mode='min', factor=0.5, patience=4, verbose=True
         )
 
         print("Training samples: " + str(len(train_loader.dataset)))
@@ -116,13 +130,15 @@ if __name__ == "__main__":
         print(str(len(train_samples_with_attrLabels_Loss)) + " samples are being considered of having attribute labels")
         # for now we are going to consider all attribute labels
         best_val_bal_acc = 0.0
+        best_epoch_val_bal_acc = 0
         datestr = str(datetime.datetime.now())
         print("This run has datestr " + datestr)
-        earlyStopping_counter = 0
-        earlyStopping_max = 10
+        patience = 16
+        early_stop = False
+        epochs_no_improve = 0
         ## consider defining class weights to acount for class imbalance!!!
         # class weights can be read from config_args.splitnumber in average_annotations_df 
-        average_annotations_df = pd.read_csv(os.path.join(config_args.path_to_save_csvs + "/Datasets/LIDC-IDRI", "average_annotations_LIDC-IDRI.csv"))
+        average_annotations_df = pd.read_csv(os.path.join(config_args.path_to_save_outputs + "/Datasets/LIDC-IDRI", "average_annotations_LIDC-IDRI.csv"))
         # get ordinal_malignancy from average_annotations_df filtering by split_{splitnumber} == train
         ordinal_malignancy_label_train = average_annotations_df[average_annotations_df["split_" + str(config_args.splitnumber)] == "train"]["ordinal_malignancy"]
         classes_array = np.array([int(c) for c in ordinal_malignancy_label_train])
@@ -132,14 +148,16 @@ if __name__ == "__main__":
             torch.from_numpy(class_weights).float().to(device)
         )  # Transform to Tensor
         print("Training")
-        for ep in range(config_args.epochs):
-            print("Epoch " + str(ep) + ' ' + '-' * 70)
-            model, usual_metrics_mal, correct_att_within1_norm, correct_att_norm = train_model( ### here Id return epoch metrics
-                model, train_loader, config_args, epoch=ep, optim=optimizer,
+        for epoch in range(config_args.epochs):
+            print("Epoch " + str(epoch) + ' ' + '-' * 70)
+            model, all_train_loss, usual_metrics_mal, correct_att_within1_norm, correct_att_norm = train_model( ### here Id return epoch metrics
+                model, train_loader, config_args, optim=optimizer,
                 idx_with_attri=train_samples_with_attrLabels_Loss, class_weights=class_weights,
                 device=device)
+            print('Train total loss = %.3f, pred loss = %.3f, attribute loss = %.3f' % (
+                all_train_loss['total'], all_train_loss['pred'], all_train_loss['attr']))
             print(f"Training Accuracy {usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {usual_metrics_mal['balanced_accuracy']:.3f}")
-            print(f"Training Mean Absolute Error {usual_metrics_mal['mae']:.3f}, UOC Index {usual_metrics_mal['uoc_index']:.3f}")
+            print(f"Training Mean Absolute Error {usual_metrics_mal['mae']:.3f}, UOC Index {usual_metrics_mal['uoc_index']:.3f}, QWK {usual_metrics_mal['qwk']:.3f}")
             print("Training Attributes within 1: " + str(correct_att_within1_norm))
             print("Training Attributes: " + str(correct_att_norm))
 
@@ -149,28 +167,53 @@ if __name__ == "__main__":
                                              data_loader=val_loader, attr_label_names = attr_label_names, 
                                              arguments=config_args, class_weights=class_weights,
                                              device=device)
-            print('val total loss = %.3f, val pred loss = %.3f, val attribute loss = %.3f' % (
+            print('Val total loss = %.3f, val pred loss = %.3f, val attribute loss = %.3f' % (
                 val_loss_all['total'], val_loss_all['pred'], val_loss_all['attr']))
             scheduler.step(val_loss_all['total'])
 
             print(f"Learning Rate: {optimizer.param_groups[0]['lr']}")
             val_bal_acc = val_usual_metrics_mal['balanced_accuracy']
             print(f"Validation Accuracy {val_usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {val_bal_acc:.3f}")
-            print(f"Validation Mean Absolute Error {val_usual_metrics_mal['mae']:.3f}, UOC Index {val_usual_metrics_mal['uoc_index']:.3f}")
+            print(f"Validation Mean Absolute Error {val_usual_metrics_mal['mae']:.3f}, UOC Index {val_usual_metrics_mal['uoc_index']:.3f}, QWK {val_usual_metrics_mal['qwk']:.3f}")
             print("Validation Attributes within 1: " + str(val_correct_att_within1_norm))
             print("Validation Attributes: " + str(val_correct_att_norm))
             if val_bal_acc > best_val_bal_acc:
                 best_val_bal_acc = val_bal_acc
-                earlyStopping_counter = 0
+                epochs_no_improve = 0
+                best_epoch_val_bal_acc = epoch
                 print("Saving model")
-                torch.save(model, config_args.path_to_save_csvs + "/Model/" + config_args.model_name + str(ep) + ".pt")
+                torch.save(model, config_args.path_to_save_outputs + "/Model/" + config_args.model_name + ".pt")
             else:
-                earlyStopping_counter += 1
-                if earlyStopping_counter >= earlyStopping_max:
+                epochs_no_improve += 1
+                if epochs_no_improve >= patience:
                     print("Early stopping")
+                    break
+            all_epochs_metrics = pd.concat([all_epochs_metrics if not all_epochs_metrics.empty else None, 
+                                            pd.DataFrame([[epoch, 
+                                                           all_train_loss['total'], 
+                                                           usual_metrics_mal['accuracy'], 
+                                                           usual_metrics_mal['balanced_accuracy'], 
+                                                           usual_metrics_mal['mae'], 
+                                                           usual_metrics_mal['uoc_index'], 
+                                                           usual_metrics_mal['qwk'],
+                                                           correct_att_within1_norm, 
+                                                           correct_att_norm, val_loss_all['total'], 
+                                                           val_usual_metrics_mal['accuracy'], 
+                                                           val_usual_metrics_mal['balanced_accuracy'], 
+                                                           val_usual_metrics_mal['mae'], 
+                                                           val_usual_metrics_mal['uoc_index'], 
+                                                           val_usual_metrics_mal['qwk'],
+                                                           val_correct_att_within1_norm, val_correct_att_norm]], columns=all_epochs_metrics.columns)], ignore_index=True)
             sys.stdout.flush()
-        print("Training finished")
-
+        print(f"Training completed, best validation balanced accuracy: {best_val_bal_acc} at epoch {best_epoch_val_bal_acc}")
+        # plot training and validation metrics
+        path_to_save_figs = config_args.path_to_save_outputs + "/Results" + "training_val_metrics_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".png"
+        all_epochs_metrics = all_epochs_metrics.apply(lambda col: col.apply(lambda x: x.detach().cpu().numpy() if hasattr(x, 'detach') else x)) # convert to numpy if there are pytorch tensors
+        all_epochs_metrics.to_csv(config_args.path_to_save_outputs + "/Results" + "training_val_metrics_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".csv", index=False)
+        plot_training_metrics(all_epochs_metrics, path_to_save_figs)
+        # Clean up
+        dist.destroy_process_group()
+    
     if config_args.test: ### seguir aqui!
         if config_args.model_path == None:
             raise TypeError("Please specify the path to model by setting the parameter --model_path=\"path_to_model\"")
@@ -179,7 +222,7 @@ if __name__ == "__main__":
         path = config_args.model_path
         model = torch.load(path)
 
-        path_to_save_conf_matrix = config_args.path_to_save_csvs + "/Results" + "conf_matrix_test_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".png"
+        path_to_save_conf_matrix = config_args.path_to_save_outputs + "/Results" + "conf_matrix_test_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".png"
         _, test_acc, te_attr_acc = test_lidc(testmodel=model, data_loader=test_loader, arguments=config_args, path_to_save_figs=path_to_save_conf_matrix)
         print('test acc = %.4f (within 1 score)' % test_acc)
         print("attr test acc = " + str(te_attr_acc))

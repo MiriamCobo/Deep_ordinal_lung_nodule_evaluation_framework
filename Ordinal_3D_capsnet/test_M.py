@@ -84,6 +84,9 @@ def val_lidc(testmodel, data_loader, attr_label_names, class_weights, arguments,
     all_true_mal = np.concatenate(all_true_mal)
     all_pred_attr = np.concatenate(all_pred_attr)
     all_true_attr = np.concatenate(all_true_attr)
+    # print counts of all_pred_mal and all_true_mal per class
+    print("Counts of all_true_mal per class: ", np.unique(all_true_mal, return_counts=True))
+    print("Counts of all_pred_mal per class: ", np.unique(all_pred_mal, return_counts=True))
     # calculate metrics for ordinal malignancy prediction
     usual_metrics_mal, results_1, results_c_a, results_a_a = calculate_metrics(y_true=all_true_mal, y_pred=all_pred_mal)
 

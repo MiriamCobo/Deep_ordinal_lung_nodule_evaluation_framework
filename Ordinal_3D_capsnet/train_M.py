@@ -11,13 +11,12 @@ import os
 from metrics import calculate_metrics
 
 
-def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri, class_weights, device):
+def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class_weights, device):
     """
     Train model for one epoch.
     :param trainmodel: model to be trained
     :param data_loader: data_loader used for training
     :param arguments: parser arguments
-    :param epoch: current training epoch
     :param optim: training optimizer
     :param idx_with_attri: indices of samples used for attribute training
     :param class_weights: class weights for weighted ordinal malignancy loss
@@ -36,6 +35,9 @@ def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri
     all_true_mal = []
     all_pred_attr = []
     all_true_attr = []
+    train_loss_total = 0
+    train_loss_pred = 0
+    train_loss_attr = 0
     for i, (x, y_mask, y_attributes, y_mal, sampleID) in enumerate(data_loader):
         gc.collect()
         torch.cuda.empty_cache()
@@ -59,6 +61,9 @@ def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri
 
         loss.backward()
         optim.step()
+        train_loss_total += loss.item()* x.size(0)
+        train_loss_pred += L_pred.item()* x.size(0)
+        train_loss_attr += L_attr.item()* x.size(0)
         
         all_pred_mal.append(pred_mal_ord)
         all_true_mal.append(y_mal.cpu().detach().numpy())
@@ -75,11 +80,18 @@ def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri
         all_pred_attr.append(pred_attr.cpu().detach().numpy())
         all_true_attr.append(y_attributes.cpu().detach().numpy())
 
+    train_loss_total /= len(data_loader.dataset)
+    train_loss_pred /= len(data_loader.dataset)
+    train_loss_attr /= len(data_loader.dataset)
+    all_train_loss = {'total': train_loss_total, 'pred': train_loss_pred, 'attr': train_loss_attr}
     # Concatenate all predictions and ground truths
     all_pred_mal = np.concatenate(all_pred_mal)
     all_true_mal = np.concatenate(all_true_mal)
     all_pred_attr = np.concatenate(all_pred_attr)
     all_true_attr = np.concatenate(all_true_attr)
+    # print counts of all_pred_mal and all_true_mal per class
+    print("Counts of all_true_mal per class: ", np.unique(all_true_mal, return_counts=True))
+    print("Counts of all_pred_mal per class: ", np.unique(all_pred_mal, return_counts=True))
     # calculate metrics for ordinal malignancy prediction
     usual_metrics_mal, results_1, results_c_a, results_a_a = calculate_metrics(y_true=all_true_mal, y_pred=all_pred_mal)
 
@@ -103,8 +115,7 @@ def train_model(trainmodel, data_loader, arguments, epoch, optim, idx_with_attri
                             sum(np.diagonal(attr_confusion_matrix, offset=1)) + \
                             sum(np.diagonal(attr_confusion_matrix, offset=-1))
         correct_att[at] += sum(np.diagonal(attr_confusion_matrix, offset=0))
-            # normalize by length of dataset
-    return trainmodel, usual_metrics_mal, correct_att_within1 / len(data_loader.dataset), correct_att / len(data_loader.dataset)
+    return trainmodel, all_train_loss, usual_metrics_mal, correct_att_within1 / len(data_loader.dataset), correct_att / len(data_loader.dataset)
 
     # return trainmodel, correct_mal / len(data_loader.dataset), \
     #     [correct_att[0] / len(data_loader.dataset),
