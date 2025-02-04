@@ -1,7 +1,8 @@
 import matplotlib.pyplot as plt
 import pandas as pd
+import numpy as np
 
-def plot_training_metrics(df, path_to_save_figs):
+def plot_training_metrics(df, path_to_save_figs, names_attributes):
     """
     Plot training and validation metrics from a DataFrame.
 
@@ -54,9 +55,14 @@ def plot_training_metrics(df, path_to_save_figs):
     axes[1, 1].set_ylabel('UOC Index')
     axes[1, 1].legend()
 
-    # Plot train_correct_att_norm and val_correct_att_norm vs epoch
-    axes[1, 2].plot(df['epoch'], df['train_correct_att_norm'], label='Train Correct Attribute Norm', marker='o')
-    axes[1, 2].plot(df['epoch'], df['val_correct_att_norm'], label='Validation Correct Attribute Norm', marker='o')
+     # attribute plots (train_correct_att_norm)
+    for at in range(len(names_attributes)):
+        train_values = df['train_correct_att_norm'].apply(lambda x: x[at] if isinstance(x, (list, np.ndarray)) else np.nan)
+        val_values = df['val_correct_att_norm'].apply(lambda x: x[at] if isinstance(x, (list, np.ndarray)) else np.nan)
+
+        axes[1, 2].plot(df['epoch'], train_values, label=f'Train {names_attributes[at]}', marker='o')
+        axes[1, 2].plot(df['epoch'], val_values, label=f'Validation {names_attributes[at]}', marker='x')
+
     axes[1, 2].set_title('Correct Attribute Norm vs Epoch')
     axes[1, 2].set_xlabel('Epoch')
     axes[1, 2].set_ylabel('Correct Attribute Norm')

@@ -6,14 +6,14 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 from dlordinal.losses import BinomialCrossEntropyLoss
-from monai.losses import DiceLoss
+# from monai.losses import DiceLoss
 
 
 def total_loss(y, y_pred, attr_gt, attr_pred, lam_attr,
-               sample_id, idx_with_attri, ord_weights, device, arguments):
+               sample_id, idx_with_attri, ord_weights, num_ord_classes, device, arguments):
     # L_recon = nn.MSELoss()(x_recon, x) # we can improve this loss: DiceLoss
 
-    L_pred = BinomialCrossEntropyLoss(num_classes=3, weight=ord_weights, eta=0.8).to(device)(y_pred, y)
+    L_pred = BinomialCrossEntropyLoss(num_classes=num_ord_classes, weight=ord_weights, eta=0.8).to(device)(y_pred, y)
 
     batchidx_with_attri = []
     for i in range(len(sample_id)):

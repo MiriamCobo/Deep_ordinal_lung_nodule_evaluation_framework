@@ -108,7 +108,8 @@ if __name__ == "__main__":
     all_epochs_metrics = pd.DataFrame(columns=['epoch', 'train_loss', 'train_acc', 'train_bal_acc', 'train_mae', 'train_uoc_index', 'train_QWK', 'train_correct_att_within1_norm', 'train_correct_att_norm', 'val_loss', 'val_acc', 'val_bal_acc', 'val_mae', 'val_uoc_index', 'val_QWK', 'val_correct_att_within1_norm', 'val_correct_att_norm'])
     if config_args.train: ### revise this!!!
         model = SimplerThreeDCapsNet(input_size=[1, *resize_shape], numcaps=numattributes, routings=config_args.routings,
-                             out_dim_caps=config_args.out_dim_caps, activation_fn="sigmoid", device=device)
+                             out_dim_caps=config_args.out_dim_caps, activation_fn="sigmoid", num_ord_classes=config_args.number_ord_classes,
+                             device=device)
         model.to(device)
         model = DDP(model, device_ids=[rank])
         print(model)
@@ -138,9 +139,9 @@ if __name__ == "__main__":
         epochs_no_improve = 0
         ## consider defining class weights to acount for class imbalance!!!
         # class weights can be read from config_args.splitnumber in average_annotations_df 
-        average_annotations_df = pd.read_csv(os.path.join(config_args.path_to_save_outputs + "/Datasets/LIDC-IDRI", "average_annotations_LIDC-IDRI.csv"))
+        average_annotations_df = pd.read_csv(os.path.join(config_args.path_to_save_dataset, "average_annotations_LIDC-IDRI.csv"))
         # get ordinal_malignancy from average_annotations_df filtering by split_{splitnumber} == train
-        ordinal_malignancy_label_train = average_annotations_df[average_annotations_df["split_" + str(config_args.splitnumber)] == "train"]["ordinal_malignancy"]
+        ordinal_malignancy_label_train = average_annotations_df[average_annotations_df["split_" + str(config_args.splitnumber)] == "train"][f"ordinal_malignancy_{config_args.number_ord_classes}classes"]
         classes_array = np.array([int(c) for c in ordinal_malignancy_label_train])
         class_weights = class_weight.compute_class_weight(class_weight='balanced', classes=np.unique(classes_array), y=classes_array)
         print(f"{class_weights=}")
@@ -152,7 +153,7 @@ if __name__ == "__main__":
             print("Epoch " + str(epoch) + ' ' + '-' * 70)
             model, all_train_loss, usual_metrics_mal, correct_att_within1_norm, correct_att_norm = train_model( ### here Id return epoch metrics
                 model, train_loader, config_args, optim=optimizer,
-                idx_with_attri=train_samples_with_attrLabels_Loss, class_weights=class_weights,
+                idx_with_attri=train_samples_with_attrLabels_Loss, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
                 device=device)
             print('Train total loss = %.3f, pred loss = %.3f, attribute loss = %.3f' % (
                 all_train_loss['total'], all_train_loss['pred'], all_train_loss['attr']))
@@ -165,7 +166,7 @@ if __name__ == "__main__":
             print("Validation")
             val_loss_all, val_usual_metrics_mal, val_correct_att_within1_norm, val_correct_att_norm = val_lidc(testmodel=model, 
                                              data_loader=val_loader, attr_label_names = attr_label_names, 
-                                             arguments=config_args, class_weights=class_weights,
+                                             arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
                                              device=device)
             print('Val total loss = %.3f, val pred loss = %.3f, val attribute loss = %.3f' % (
                 val_loss_all['total'], val_loss_all['pred'], val_loss_all['attr']))
@@ -210,7 +211,7 @@ if __name__ == "__main__":
         path_to_save_figs = config_args.path_to_save_outputs + "/Results" + "training_val_metrics_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".png"
         all_epochs_metrics = all_epochs_metrics.apply(lambda col: col.apply(lambda x: x.detach().cpu().numpy() if hasattr(x, 'detach') else x)) # convert to numpy if there are pytorch tensors
         all_epochs_metrics.to_csv(config_args.path_to_save_outputs + "/Results" + "training_val_metrics_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".csv", index=False)
-        plot_training_metrics(all_epochs_metrics, path_to_save_figs)
+        plot_training_metrics(all_epochs_metrics, path_to_save_figs, names_attributes=attr_label_names)
         # Clean up
         dist.destroy_process_group()
     

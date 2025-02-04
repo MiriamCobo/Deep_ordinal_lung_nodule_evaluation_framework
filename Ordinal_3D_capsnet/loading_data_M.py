@@ -465,6 +465,13 @@ def load_h5_data(filepath, normalize_labels_func):
         mal_labels = np.array(h5f['ordinal_malignancy']).squeeze()
         ids = np.array(h5f['id']).squeeze() # to get instead of [id] just id
         attr_label_names = [name.decode("utf-8") for name in h5f.attrs["label_names"]]
+
+    # Ensure img_data has a channel dimension
+    if len(img_data.shape) == 4:  # If img_data is [N, D, H, W]
+        img_data = np.expand_dims(img_data, axis=1)  # Add channel dimension to make it [N, 1, D, H, W]
+    # Ensure mask_data has a channel dimension
+    if len(mask_data.shape) == 4:  # If mask_data is [N, D, H, W]
+        mask_data = np.expand_dims(mask_data, axis=1)  # Add channel dimension to make it [N, 1, D, H, W]
     
     # Process data into a list of tuples
     dataset = [

@@ -14,7 +14,7 @@ from metrics import calculate_metrics
 from loss_M import total_loss
 
 
-def val_lidc(testmodel, data_loader, attr_label_names, class_weights, arguments, device):
+def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_classes, arguments, device):
     """
     Validate model
     :param testmodel: model to be tested
@@ -54,6 +54,7 @@ def val_lidc(testmodel, data_loader, attr_label_names, class_weights, arguments,
                                         sample_id=sampleID,
                                         idx_with_attri=sampleID,
                                         ord_weights=class_weights,
+                                        num_ord_classes=num_ord_classes,
                                         arguments=arguments, device=device)
             test_loss_total += loss.item() * x.size(0)
             test_loss_pred += L_pred.item() * x.size(0)
@@ -113,13 +114,14 @@ def val_lidc(testmodel, data_loader, attr_label_names, class_weights, arguments,
     
     return all_test_loss, usual_metrics_mal, correct_att_within1 / len(data_loader.dataset), correct_att / len(data_loader.dataset)
 
-def test_lidc(testmodel, data_loader, attr_label_names, class_weights, arguments, device, path_to_save_figs):
+def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_classes, arguments, device, path_to_save_figs):
     """
     Test model
     :param testmodel: model to be tested
     :param data_loader: data_loader used for testing
     :param attr_label_names: attribute names
     :param class_weights: class weights for weighted ordinal malignancy loss
+    :param num_ord_classes: number of ordinal classes
     :param arguments: parser arguments
     :param device: device to run test on
     :return: [tested model, mal_accuracy, attribute_accuracies]
@@ -153,6 +155,7 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, arguments
                                         sample_id=sampleID,
                                         idx_with_attri=sampleID,
                                         ord_weights=class_weights,
+                                        num_ord_classes=num_ord_classes,
                                         arguments=arguments, device=device)
             test_loss_total += loss.item() * x.size(0)
             test_loss_pred += L_pred.item() * x.size(0)

@@ -11,7 +11,7 @@ import os
 from metrics import calculate_metrics
 
 
-def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class_weights, device):
+def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class_weights, num_ord_classes, device):
     """
     Train model for one epoch.
     :param trainmodel: model to be trained
@@ -20,6 +20,7 @@ def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class
     :param optim: training optimizer
     :param idx_with_attri: indices of samples used for attribute training
     :param class_weights: class weights for weighted ordinal malignancy loss
+    :param num_ord_classes: number of ordinal classes
     :param device: device to train on
     :return: [trained model, mal_accuracy, attribute_accuracies]
     """
@@ -57,6 +58,7 @@ def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class
                                         lam_attr=1.0,sample_id=sampleID,
                                         idx_with_attri=idx_with_attri,
                                         ord_weights=class_weights,
+                                        num_ord_classes=num_ord_classes,
                                         device=device,arguments=arguments)
 
         loss.backward()

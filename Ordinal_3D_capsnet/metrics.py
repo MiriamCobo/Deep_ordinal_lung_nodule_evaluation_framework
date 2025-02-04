@@ -1,6 +1,6 @@
 import numpy as np
 import pandas as pd
-from sklearn.metrics import accuracy_score, balanced_accuracy_score, mean_absolute_error, cohen_kappa_score
+from sklearn.metrics import accuracy_score, balanced_accuracy_score, mean_absolute_error, cohen_kappa_score, recall_score, precision_score
 from imbalanced_ordinal_metric import imbalanced_ordinal_classification_index, uoc_index
 
 
@@ -63,7 +63,7 @@ def calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre, beta_rec):
     }
     return results
 
-def calculate_metrics(y_true, y_pred):
+def calculate_metrics(y_true, y_pred, calculate_strategies=False):
     """
     Calculate accuracy, balanced accuracy, and mean absolute error (MAE).
 
@@ -85,6 +85,12 @@ def calculate_metrics(y_true, y_pred):
         y_pred_classes = np.argmax(y_pred, axis=1)
     else:
         y_pred_classes = y_pred
+    # map: 0 → 0, (1,2) → 1, 3 → 2
+    if len(np.unique(y_true_classes)) == 4:
+        class_mapping = {0: 0, 1: 1, 2: 1, 3: 2}
+        y_true_classes = np.vectorize(class_mapping.get)(y_true_classes)
+        y_pred_classes = np.vectorize(class_mapping.get)(y_pred_classes)
+
 
     # Calculate metrics
     accuracy = accuracy_score(y_true_classes, y_pred_classes)
@@ -94,17 +100,35 @@ def calculate_metrics(y_true, y_pred):
     uoc_index_values = uoc_index(y_true_classes, y_pred_classes)
     qwk = cohen_kappa_score(y_true_classes, y_pred_classes, weights="quadratic")
     usual_metrics= {"accuracy": accuracy, "balanced_accuracy": balanced_accuracy, "mae": mae, "uoc_index": uoc_index_values, "qwk": qwk}
-    # for clinical applicability calculate precision, recall
-    # first all betas equal to 1
-    beta_pre_1 = {0: 1, 1: 1, 2: 1}
-    beta_rec_1 = {0: 1, 1: 1, 2: 1}
-    results_1 = calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre_1, beta_rec_1)
-    # second conservative strategy on negative class and aggresive strategy on positive class
-    beta_pre_c_a = {0: 2, 1: 1, 2: 1}
-    beta_rec_c_a = {0: 1, 1: 1, 2: 2}
-    results_c_a = calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre_c_a, beta_rec_c_a)
-    # third aggresive strategy on both negative and positive class
-    beta_pre_a_a = {0: 2, 1: 1, 2: 2}
-    beta_rec_a_a = {0: 1, 1: 1, 2: 1}
-    results_a_a = calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre_a_a, beta_rec_a_a)
+    if calculate_strategies:
+        # for clinical applicability calculate precision, recall
+        # first all betas equal to 1
+        beta_pre_1 = {0: 1, 1: 1, 2: 1}
+        beta_rec_1 = {0: 1, 1: 1, 2: 1}
+        results_1 = calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre_1, beta_rec_1)
+        # second conservative strategy on negative class and aggresive strategy on positive class
+        beta_pre_c_a = {0: 2, 1: 1, 2: 1}
+        beta_rec_c_a = {0: 1, 1: 1, 2: 2}
+        results_c_a = calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre_c_a, beta_rec_c_a)
+        # third aggresive strategy on both negative and positive class
+        beta_pre_a_a = {0: 2, 1: 1, 2: 2}
+        beta_rec_a_a = {0: 1, 1: 1, 2: 1}
+        results_a_a = calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre_a_a, beta_rec_a_a)
+    else:
+        results_1, results_c_a, results_a_a = None, None, None
     return usual_metrics, results_1, results_c_a, results_a_a
+
+def calculate_binary_metrics(y_true, y_pred):
+    """
+    Calculate accuracy, balanced accuracy, sensitivity, specificity, precision and F1-score for binary classification.
+    """
+    # calculate metrics
+    accuracy = accuracy_score(y_true, y_pred)
+    balanced_accuracy = balanced_accuracy_score(y_true, y_pred)
+    sensitivity = recall_score(y_true, y_pred)
+    specificity = recall_score(y_true, y_pred, pos_label=0)
+    precision = precision_score(y_true, y_pred)
+    f1_score = 2 * (precision * sensitivity) / (precision + sensitivity)
+    # return results
+    results = {"accuracy": accuracy, "balanced_accuracy": balanced_accuracy, "sensitivity": sensitivity, "specificity": specificity, "precision": precision, "f1_score": f1_score}
+    return results

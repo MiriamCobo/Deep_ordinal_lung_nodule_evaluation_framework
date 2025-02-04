@@ -11,13 +11,14 @@ from capsulelayers import DenseCapsule, PrimaryCapsule
 
 
 class ThreeDCapsNet(nn.Module):
-    def __init__(self, input_size, numcaps, routings, out_dim_caps, activation_fn, numProtos):
+    def __init__(self, input_size, numcaps, routings, out_dim_caps, activation_fn, numProtos, num_ord_classes):
         super(ThreeDCapsNet, self).__init__()
         self.input_size = input_size
         self.numcaps = numcaps
         self.routings = routings
         self.out_dim_caps = out_dim_caps
         self.numProtos = numProtos
+        self.num_ord_classes = num_ord_classes
 
         # Layer 1: Just a conventional Conv3D layer
         self.conv1 = nn.Conv3d(input_size[0], 256, kernel_size=9, stride=1, padding=0)
@@ -43,7 +44,7 @@ class ThreeDCapsNet(nn.Module):
         # Prediction layers
         self.predOutLayers = nn.Sequential(
             nn.Flatten(),
-            nn.Linear(in_features=numcaps * out_dim_caps, out_features=1),
+            nn.Linear(in_features=numcaps * out_dim_caps, out_features=self.num_ord_classes),
             nn.Sigmoid()
         ) ### classification layer for the 5 malignancy levels -> not ordinal!!!
         ### its the target malignancy
@@ -126,12 +127,13 @@ class ThreeDCapsNet(nn.Module):
 
 
 class SimplerThreeDCapsNet(nn.Module):
-    def __init__(self, input_size, numcaps, routings, out_dim_caps, activation_fn, device="cuda:0"):
+    def __init__(self, input_size, numcaps, routings, out_dim_caps, activation_fn, num_ord_classes, device="cuda:0"):
         super(SimplerThreeDCapsNet, self).__init__()
         self.input_size = input_size
         self.numcaps = numcaps # this is the number of attributes, i.e., 8
         self.routings = routings
         self.out_dim_caps = out_dim_caps
+        self.num_ord_classes = num_ord_classes
         self.device = device
 
         # Layer 1: Just a conventional Conv3D layer, there is only one channel
@@ -164,7 +166,7 @@ class SimplerThreeDCapsNet(nn.Module):
         # Prediction layers
         self.predOutLayers = nn.Sequential(
             nn.Flatten(), # (B, 8, 16) -> (B, 128) (B, numcaps x out_dim_caps)
-            nn.Linear(in_features=numcaps * out_dim_caps, out_features=3)
+            nn.Linear(in_features=numcaps * out_dim_caps, out_features=self.num_ord_classes)
         ) # in dlordinal is designed to work directly with raw logits
 
         # Attribute layers, each layer correspond to one capsule
