@@ -2,22 +2,22 @@ import nrrd
 import numpy as np
 import pandas as pd
 from tqdm import trange
-from monai.transforms import (
-    LoadImaged,
-    Rotate90d,
-    Flipd,
-    EnsureChannelFirstd,
-    CropForegroundd,
-    ResizeWithPadOrCrop,
-    Resized,
-    Spacingd,
-    ScaleIntensityRanged,
-    ToTensord,
-    Compose,
-    SqueezeDimd
-)
-from monai.data import Dataset, GridPatchDataset, PatchIterd, DataLoader
-from monai.utils import set_determinism
+# from monai.transforms import (
+#     LoadImaged,
+#     Rotate90d,
+#     Flipd,
+#     EnsureChannelFirstd,
+#     CropForegroundd,
+#     ResizeWithPadOrCrop,
+#     Resized,
+#     Spacingd,
+#     ScaleIntensityRanged,
+#     ToTensord,
+#     Compose,
+#     SqueezeDimd
+# )
+# from monai.data import Dataset, GridPatchDataset, PatchIterd, DataLoader
+# from monai.utils import set_determinism
 import torch
 import argparse
 import os
@@ -36,7 +36,7 @@ from loss import xcaps_loss
 # from test import test, test_indepth, test_indepth_attripredCorr, test_show
 
 # Set working directory
-data_directory = "/home/ubuntu/miriam/ProtoCapsExtension/3D_protoCaps"
+data_directory = "/home/ubuntu/data/ZZ_miriam/ProtoCapsExtension/3D_protoCaps"
 os.chdir(data_directory)
 sys.path.append(data_directory)
 
@@ -117,7 +117,7 @@ def test_only_model_custom(testmodel, data_loader, path_to_save_figs, arguments)
         df = pd.DataFrame({'ID_proteinData': id_patient, 'y_true_mal': y_true_mal, 'y_pred_mal': y_pred_mal, 'seg_path': seg_path})
         os.makedirs(path_to_save_figs, exist_ok=True)
         # save df as csv
-        df.to_csv(os.path.join(path_to_save_figs, f"CorrectSizesRun_24enero25_modelGlobal_noProto_malignancy_predictions.csv"), index=False)
+        df.to_csv(os.path.join(path_to_save_figs, f"CorrectSizesCorrectCropRun_4feb25_modelGlobal_noProto_malignancy_predictions.csv"), index=False)
         plt.figure(figsize=(8, 6))
         mal_confusion_matrix = confusion_matrix(df['y_true_mal'], df['y_pred_mal'], labels=[1, 2, 3, 4, 5])
         sns.heatmap(mal_confusion_matrix, annot=True, fmt="d", cmap="Blues", xticklabels=[1, 2, 3, 4, 5],
@@ -125,7 +125,7 @@ def test_only_model_custom(testmodel, data_loader, path_to_save_figs, arguments)
         plt.xlabel("Predicted Malignancy")
         plt.ylabel("True Malignancy")
         plt.title(f"Malignancy Confusion Matrix Lung Ambition for the model (no prototypes)")
-        plt.savefig(os.path.join(path_to_save_figs, f"CorrectSizesRun_24enero25_modelGlobal_noProto_malignancy_confusion.png"))
+        plt.savefig(os.path.join(path_to_save_figs, f"CorrectSizesCorrectCropRun_4feb25_modelGlobal_noProto_malignancy_confusion.png"))
         plt.close()
     return correct_mal / len(data_loader.dataset)
 
@@ -221,7 +221,7 @@ def test_custom(testmodel, data_loader, epoch,
         df = pd.DataFrame({'ID_proteinData': id_patient, 'y_true_mal': y_true_mal, 'y_pred_mal': y_pred_mal, 'seg_path': seg_path})
         os.makedirs(path_to_save_figs, exist_ok=True)
         # save df as csv
-        df.to_csv(os.path.join(path_to_save_figs, f"CorrectSizesRun_22enero25_malignancy_predictions_epoch_{epoch}.csv"), index=False)
+        df.to_csv(os.path.join(path_to_save_figs, f"CorrectSizesCorrectCropRun_4feb25_malignancy_predictions_epoch_{epoch}.csv"), index=False)
         plt.figure(figsize=(8, 6))
         mal_confusion_matrix = confusion_matrix(df['y_true_mal'], df['y_pred_mal'], labels=[1, 2, 3, 4, 5])
         sns.heatmap(mal_confusion_matrix, annot=True, fmt="d", cmap="Blues", xticklabels=[1, 2, 3, 4, 5],
@@ -229,7 +229,7 @@ def test_custom(testmodel, data_loader, epoch,
         plt.xlabel("Predicted Malignancy")
         plt.ylabel("True Malignancy")
         plt.title(f"Malignancy Confusion Matrix Lung Ambition - Epoch {epoch}")
-        plt.savefig(os.path.join(path_to_save_figs, f"CorrectSizesRun_22_malignancy_confusion_epoch_{epoch}.png"))
+        plt.savefig(os.path.join(path_to_save_figs, f"CorrectSizesCorrectCropRun_4feb25_malignancy_confusion_epoch_{epoch}.png"))
         plt.close()
 
     # Return results using the total sample count
@@ -265,7 +265,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="ProtoCaps")
     parser.add_argument('--epochs', default=1000, type=int)
-    parser.add_argument('--batch_size', default=8, type=int)
+    parser.add_argument('--batch_size', default=2, type=int)
     parser.add_argument('--lr', default=0.02, type=float,
                         help="Initial learning rate")
     parser.add_argument('--lam_recon', default=0.512, type=float,
@@ -295,7 +295,7 @@ if __name__ == "__main__":
         raise TypeError(
             "Please specify, whether you want to run the training or testing code by setting the parameter --train=True or --test=True")
 
-    test_loader = load_lungAmbition(df_merged, batch_size=args.batch_size, shuffle=False)
+    test_loader = load_lungAmbition(df_merged, batch_size=args.batch_size, spatial_size=[48, 48, 48], shuffle=False)
 
     if args.test:
         if args.model_path == None:

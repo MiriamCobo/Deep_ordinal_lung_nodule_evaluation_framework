@@ -56,17 +56,22 @@ def plot_training_metrics(df, path_to_save_figs, names_attributes):
     axes[1, 1].legend()
 
      # attribute plots (train_correct_att_norm)
-    for at in range(len(names_attributes)):
-        train_values = df['train_correct_att_norm'].apply(lambda x: x[at] if isinstance(x, (list, np.ndarray)) else np.nan)
-        val_values = df['val_correct_att_norm'].apply(lambda x: x[at] if isinstance(x, (list, np.ndarray)) else np.nan)
+    # for at in range(len(names_attributes)):
+    #     train_values = df['train_correct_att_norm'].apply(lambda x: x[at] if isinstance(x, (list, np.ndarray)) else np.nan)
+    #     val_values = df['val_correct_att_norm'].apply(lambda x: x[at] if isinstance(x, (list, np.ndarray)) else np.nan)
 
-        axes[1, 2].plot(df['epoch'], train_values, label=f'Train {names_attributes[at]}', marker='o')
-        axes[1, 2].plot(df['epoch'], val_values, label=f'Validation {names_attributes[at]}', marker='x')
+    #     axes[1, 2].plot(df['epoch'], train_values, label=f'Train {names_attributes[at]}', marker='o')
+    #     axes[1, 2].plot(df['epoch'], val_values, label=f'Validation {names_attributes[at]}', marker='x')
 
-    axes[1, 2].set_title('Correct Attribute Norm vs Epoch')
-    axes[1, 2].set_xlabel('Epoch')
-    axes[1, 2].set_ylabel('Correct Attribute Norm')
-    axes[1, 2].legend()
+    # axes[1, 2].set_title('Correct Attribute Norm vs Epoch')
+    # axes[1, 2].set_xlabel('Epoch')
+    # axes[1, 2].set_ylabel('Correct Attribute Norm')
+    # axes[1, 2].legend()
+    # Clear the subplot without removing it from the figure
+    axes[1, 2].cla()  # Clear the axis
+    axes[1, 2].set_xticks([])  # Remove x-axis ticks
+    axes[1, 2].set_yticks([])  # Remove y-axis ticks
+    axes[1, 2].set_frame_on(False)  # Remove the border/frame
 
     plt.tight_layout()
     plt.savefig(path_to_save_figs, dpi=300)

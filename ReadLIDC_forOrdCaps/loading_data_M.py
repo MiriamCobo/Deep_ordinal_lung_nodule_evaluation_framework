@@ -180,7 +180,7 @@ def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_s
     # Check if the crop size is large enough
     if np.any(nodule_mask_dims > cropout_cube_size):
         mask_coords = np.array(np.where(mask > 0))  # Coordinates of non-zero elements
-        min_coords = mask_coords.min(axis=1) + margin_too_big_size  # Minimum coordinates along each dimension
+        min_coords = mask_coords.min(axis=1) - margin_too_big_size  # Minimum coordinates along each dimension
         max_coords = mask_coords.max(axis=1) + 1 + margin_too_big_size # Maximum coordinates along each dimension, +1 to include en index
 
         # Ensure the bounding box stays within image limits

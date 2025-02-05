@@ -45,7 +45,7 @@ def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_cl
             y_attributes.to(device, dtype=torch.float), y_mal.to(device, dtype=torch.int64)
 
             pred_mal, pred_attr = testmodel(x)
-            pred_mal = torch.squeeze(pred_mal)
+            pred_mal = pred_mal.squeeze(dim=-1)
             pred_mal_ord = np.argmax(pred_mal.cpu().detach().numpy(), axis=1)
 
             loss, L_pred, L_attr = total_loss(y=y_mal, y_pred=pred_mal,
@@ -146,7 +146,7 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_c
             y_attributes.to(device, dtype=torch.float), y_mal.to(device, dtype=torch.int64)
 
             pred_mal, pred_attr = testmodel(x)
-            pred_mal = torch.squeeze(pred_mal)
+            pred_mal = pred_mal.squeeze(dim=-1)
             pred_mal_ord = np.argmax(pred_mal.cpu().detach().numpy(), axis=1)
 
             loss, L_pred, L_attr = total_loss(y=y_mal, y_pred=pred_mal,
