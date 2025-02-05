@@ -10,11 +10,11 @@ from matplotlib import pyplot as plt
 import numpy as np
 from sklearn.metrics import confusion_matrix
 from torchmetrics import Dice
-from metrics import calculate_metrics
-from loss_M import total_loss
+from model.metrics import calculate_metrics
+from model.loss_M import total_loss
 
 
-def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_classes, arguments, device):
+def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_classes, arguments, lam_attr, device):
     """
     Validate model
     :param testmodel: model to be tested
@@ -50,13 +50,13 @@ def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_cl
 
             loss, L_pred, L_attr = total_loss(y=y_mal, y_pred=pred_mal,
                                         attr_gt = y_attributes, attr_pred=pred_attr,
-                                        lam_attr=1.0,
+                                        lam_attr=lam_attr,
                                         sample_id=sampleID,
                                         idx_with_attri=sampleID,
                                         ord_weights=class_weights,
                                         num_ord_classes=num_ord_classes,
                                         arguments=arguments, device=device)
-            test_loss_total += loss.item() * x.size(0)
+            test_loss_total += loss.item() * x.size(0) # multiply by the batch
             test_loss_pred += L_pred.item() * x.size(0)
             test_loss_attr += L_attr.item() * x.size(0)
 
@@ -75,7 +75,6 @@ def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_cl
             all_pred_attr.append(pred_attr.cpu().detach().numpy())
             all_true_attr.append(y_attributes.cpu().detach().numpy())
             
-
     test_loss_total /= len(data_loader.dataset)
     test_loss_pred /= len(data_loader.dataset)
     test_loss_attr /= len(data_loader.dataset)
@@ -114,7 +113,7 @@ def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_cl
     
     return all_test_loss, usual_metrics_mal, correct_att_within1 / len(data_loader.dataset), correct_att / len(data_loader.dataset)
 
-def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_classes, arguments, device, path_to_save_figs):
+def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_classes, arguments, lam_attr, device, path_to_save_figs):
     """
     Test model
     :param testmodel: model to be tested
@@ -151,7 +150,7 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_c
 
             loss, L_pred, L_attr = total_loss(y=y_mal, y_pred=pred_mal,
                                         attr_gt = y_attributes, attr_pred=pred_attr,
-                                        lam_attr=1.0,
+                                        lam_attr=lam_attr,
                                         sample_id=sampleID,
                                         idx_with_attri=sampleID,
                                         ord_weights=class_weights,
@@ -244,7 +243,7 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_c
     return test_loss_total, usual_metrics_mal, correct_att_within1 / len(data_loader.dataset), correct_att / len(data_loader.dataset), \
         results_1, results_c_a, results_a_a
 
-def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, arguments, device, path_to_save_figs):
+def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, arguments, lam_attr, device, path_to_save_figs):
     """
     Test model in LungAmbition dataset
     :param testmodel: model to be tested
@@ -273,6 +272,7 @@ def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, a
             # y_mask = batch["seg"].to("cuda", dtype=torch.float)
             y_mal=batch["mal"]
             sampleID=batch["id"]
+            y_attributes = batch["attr"].to("cuda", dtype=torch.float)
             all_id_patient.extend(batch["id"])
             all_segment_path.extend(batch["seg_path"])
             pred_mal, pred_attr = testmodel(x)
@@ -280,7 +280,7 @@ def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, a
 
             _, L_pred, _ = total_loss(y=y_mal, y_pred=pred_mal,
                                         attr_gt = y_attributes, attr_pred=pred_attr,
-                                        lam_attr=1.0,
+                                        lam_attr=lam_attr,
                                         sample_id=sampleID,
                                         idx_with_attri=sampleID,
                                         ord_weights=class_weights,

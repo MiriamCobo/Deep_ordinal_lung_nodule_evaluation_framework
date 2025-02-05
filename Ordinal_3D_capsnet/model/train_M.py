@@ -5,13 +5,13 @@ Training functions
 import torch
 import numpy as np
 from sklearn.metrics import confusion_matrix
-from loss_M import total_loss
+from model.loss_M import total_loss
 import gc
 import os
-from metrics import calculate_metrics
+from model.metrics import calculate_metrics
 
 
-def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class_weights, num_ord_classes, device):
+def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class_weights, num_ord_classes, lam_attr, device):
     """
     Train model for one epoch.
     :param trainmodel: model to be trained
@@ -55,7 +55,7 @@ def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class
 
         loss, L_pred, L_attr = total_loss(y=y_mal, y_pred=pred_mal,
                                         attr_gt=y_attributes,attr_pred=pred_attr,
-                                        lam_attr=1.0,sample_id=sampleID,
+                                        lam_attr=lam_attr,sample_id=sampleID,
                                         idx_with_attri=idx_with_attri,
                                         ord_weights=class_weights,
                                         num_ord_classes=num_ord_classes,

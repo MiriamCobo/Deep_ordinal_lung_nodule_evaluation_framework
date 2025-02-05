@@ -9,14 +9,14 @@ import sys
 import torch
 import datetime
 import numpy as np
-from models_M import SimplerThreeDCapsNet
-from loading_lidc import load_lidc
-from train_M import train_model
-from test_M import val_lidc, test_lidc
+from model.models_M import SimplerThreeDCapsNet
+from model.loading_lidc import load_lidc
+from model.train_M import train_model
+from model.test_M import val_lidc, test_lidc
 import pandas as pd
 from sklearn.utils import class_weight
 import logging
-from plots import plot_training_metrics
+from model.plots import plot_training_metrics
 # for paralelization
 import torch.optim as optim
 import torch.distributed as dist
@@ -46,14 +46,14 @@ if __name__ == "__main__":
             "Please specify, whether you want to run the training or testing code by setting the parameter --train=True or --test=True")
     
     # create from config_args.path_to_save_outputs subpaths to save data and results
-    if not os.path.exists(config_args.path_to_save_outputs):
-        os.makedirs(config_args.path_to_save_outputs)
-    if not os.path.exists(config_args.path_to_save_outputs + "/Model"):
-        os.makedirs(config_args.path_to_save_outputs + "/Model")
-    if not os.path.exists(config_args.path_to_save_outputs + "/Results"):
-        os.makedirs(config_args.path_to_save_outputs + "/Results")
-    if not os.path.exists(config_args.path_to_save_dataset):
-        os.makedirs(config_args.path_to_save_dataset)
+    for path in [
+        config_args.path_to_save_outputs,
+        f"{config_args.path_to_save_outputs}/Model",
+        f"{config_args.path_to_save_outputs}/Results",
+        f"{config_args.path_to_save_outputs}/Figures",
+        config_args.path_to_save_dataset,
+    ]:
+        os.makedirs(path, exist_ok=True)
     # save output files in sys file
     sys.stdout = open(os.path.join(config_args.path_to_save_outputs, config_args.name_output_file), mode='w')
     original_stdout = sys.stdout
@@ -82,8 +82,9 @@ if __name__ == "__main__":
     # check numattributes is same size as attr_label_names
     assert numattributes == 8, f"Number of attributes {numattributes} is different from 8"
     # select correct attribute names:
-
-    print("Attributes: " + str(attr_label_names))
+    attr_label_names_privileged_info = ['subtlety', 'internalStructure', 'calcification', 'sphericity', 'margin', 'lobulation', 'spiculation', 'texture']
+    print("All attributes in dataset: " + str(attr_label_names))
+    print("Attributes used in privileged information: " + str(attr_label_names_privileged_info))
 
 
     # get gpu
@@ -114,9 +115,9 @@ if __name__ == "__main__":
         model = DDP(model, device_ids=[rank])
         print(model)
 
-        optimizer = torch.optim.AdamW(model.parameters(), lr=config_args.lr, weight_decay=0.0001, amsgrad=True)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=config_args.lr, weight_decay=0.01, amsgrad=True)
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            optimizer, mode='min', factor=0.5, patience=4, verbose=True
+            optimizer, mode='min', factor=0.1, patience=4, verbose=False
         )
 
         print("Training samples: " + str(len(train_loader.dataset)))
@@ -134,7 +135,7 @@ if __name__ == "__main__":
         best_epoch_val_bal_acc = 0
         datestr = str(datetime.datetime.now())
         print("This run has datestr " + datestr)
-        patience = 16
+        patience = 10
         early_stop = False
         epochs_no_improve = 0
         ## consider defining class weights to acount for class imbalance!!!
@@ -154,7 +155,7 @@ if __name__ == "__main__":
             model, all_train_loss, usual_metrics_mal, correct_att_within1_norm, correct_att_norm = train_model( ### here Id return epoch metrics
                 model, train_loader, config_args, optim=optimizer,
                 idx_with_attri=train_samples_with_attrLabels_Loss, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
-                device=device)
+                lam_attr=config_args.lam_attr, device=device)
             print('Train total loss = %.3f, pred loss = %.3f, attribute loss = %.3f' % (
                 all_train_loss['total'], all_train_loss['pred'], all_train_loss['attr']))
             print(f"Training Accuracy {usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {usual_metrics_mal['balanced_accuracy']:.3f}")
@@ -167,7 +168,7 @@ if __name__ == "__main__":
             val_loss_all, val_usual_metrics_mal, val_correct_att_within1_norm, val_correct_att_norm = val_lidc(testmodel=model, 
                                              data_loader=val_loader, attr_label_names = attr_label_names, 
                                              arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
-                                             device=device)
+                                             lam_attr=config_args.lam_attr, device=device)
             print('Val total loss = %.3f, val pred loss = %.3f, val attribute loss = %.3f' % (
                 val_loss_all['total'], val_loss_all['pred'], val_loss_all['attr']))
             scheduler.step(val_loss_all['total'])
@@ -208,10 +209,10 @@ if __name__ == "__main__":
             sys.stdout.flush()
         print(f"Training completed, best validation balanced accuracy: {best_val_bal_acc} at epoch {best_epoch_val_bal_acc}")
         # plot training and validation metrics
-        path_to_save_figs = config_args.path_to_save_outputs + "/Results" + "training_val_metrics_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".png"
+        path_to_save_figs = config_args.path_to_save_outputs + "/Figures/" + "training_val_metrics_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".png"
         all_epochs_metrics = all_epochs_metrics.apply(lambda col: col.apply(lambda x: x.detach().cpu().numpy() if hasattr(x, 'detach') else x)) # convert to numpy if there are pytorch tensors
-        all_epochs_metrics.to_csv(config_args.path_to_save_outputs + "/Results" + "training_val_metrics_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".csv", index=False)
-        plot_training_metrics(all_epochs_metrics, path_to_save_figs, names_attributes=attr_label_names)
+        all_epochs_metrics.to_csv(config_args.path_to_save_outputs + "/Results/" + "training_val_metrics_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".csv", index=False)
+        plot_training_metrics(all_epochs_metrics, path_to_save_figs, names_attributes=attr_label_names_privileged_info)
         # Clean up
         dist.destroy_process_group()
     
