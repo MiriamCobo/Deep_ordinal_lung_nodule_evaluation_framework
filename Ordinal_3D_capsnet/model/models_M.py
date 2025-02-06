@@ -21,20 +21,18 @@ class SimplerThreeDCapsNet(nn.Module):
 
         # Layer 1: Just a conventional Conv3D layer, there is only one channel
         self.conv1 = nn.Sequential(
-            nn.Conv3d(in_channels=input_size[0], out_channels=64, kernel_size=9, stride=1, padding=0),
+            nn.Conv3d(in_channels=input_size[0], out_channels=256, kernel_size=9, stride=1, padding=0),
             nn.ReLU(inplace=True),
-            nn.Dropout3d(p=0.25)
-        ) # output size (B, 64, 42, 42)
-        # with 128 output channels, output size (B, 128, ?
+            nn.BatchNorm3d(256),
+        ) # output size (B, 32, 46, 46)
 
         # Layer 2: Conv3D layer with `squash` activation, then reshape to [None, num_caps, dim_caps]
-        self.primarycaps = PrimaryCapsule(64, 64, 8, kernel_size=9, stride=2, padding=0)
+        self.primarycaps = PrimaryCapsule(256, 256, 8, kernel_size=9, stride=2, padding=0)
         # basically this is a Conv3D with squash and reshaping the output
-        # (B, 64, ?), then resizing to (B, 32768, 8)
-        # (B, 128, 16, 16, 16), then resizing to (B, 65536, 8)
+        # (B,32,22,22,22) then resizing to (B,42592,8)
 
         # Layer 3: Capsule layer. Routing algorithm works here.
-        self.digitcaps = DenseCapsule(in_num_caps=32768, in_dim_caps=8,
+        self.digitcaps = DenseCapsule(in_num_caps=131072, in_dim_caps=8,
                                         out_num_caps=numcaps, out_dim_caps=out_dim_caps, device=self.device, routings=routings,
                                         activation_fn=activation_fn) # out_dim_caps is 16 in the original implementation
         # output shape is (B, out_num_caps, out_dim_caps), i.e., (B, 8, 16)
@@ -89,21 +87,6 @@ class SimplerThreeDCapsNet(nn.Module):
             nn.Sigmoid()
         )
 
-    def forwardCapsule(self, x_ex):
-        capsout0 = self.attrOutLayer0(x_ex[:, 0, :])
-        capsout1 = self.attrOutLayer1(x_ex[:, 1, :])
-        capsout2 = self.attrOutLayer2(x_ex[:, 2, :])
-        capsout3 = self.attrOutLayer3(x_ex[:, 3, :])
-        capsout4 = self.attrOutLayer4(x_ex[:, 4, :])
-        capsout5 = self.attrOutLayer5(x_ex[:, 5, :])
-        capsout6 = self.attrOutLayer6(x_ex[:, 6, :])
-        capsout7 = self.attrOutLayer7(x_ex[:, 7, :])
-        pred_attr = torch.cat((capsout0, capsout1, capsout2, capsout3, capsout4, capsout5, capsout6, capsout7), dim=1)
-        # reconstruction = self.decoder(x_ex)
-        pred = self.predOutLayers(x_ex)
-
-        return pred, pred_attr, # reconstruction.view(-1, *self.input_size)
-
     def forward(self, x):
         x = self.conv1(x)
         x = self.primarycaps(x)
@@ -130,7 +113,7 @@ class SimplerThreeDCapsNet(nn.Module):
         return pred, pred_attr#, reconstruction.view(-1, *self.input_size)
     
 class SimplerThreeDCapsNetRecon(nn.Module):
-    def __init__(self, input_size, numcaps, routings, out_dim_caps, activation_fn, device="cuda:0"):
+    def __init__(self, input_size, numcaps, routings, out_dim_caps, activation_fn, num_ord_classes, device="cuda:0"):
         super(SimplerThreeDCapsNetRecon, self).__init__()
         self.input_size = input_size # (B, 1, 48, 48, 48)
         self.numcaps = numcaps # this is the number of attributes, i.e., 8

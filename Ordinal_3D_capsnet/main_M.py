@@ -109,7 +109,7 @@ if __name__ == "__main__":
     all_epochs_metrics = pd.DataFrame(columns=['epoch', 'train_loss', 'train_acc', 'train_bal_acc', 'train_mae', 'train_uoc_index', 'train_QWK', 'train_correct_att_within1_norm', 'train_correct_att_norm', 'val_loss', 'val_acc', 'val_bal_acc', 'val_mae', 'val_uoc_index', 'val_QWK', 'val_correct_att_within1_norm', 'val_correct_att_norm'])
     if config_args.train: ### revise this!!!
         model = SimplerThreeDCapsNet(input_size=[1, *resize_shape], numcaps=numattributes, routings=config_args.routings,
-                             out_dim_caps=config_args.out_dim_caps, activation_fn="sigmoid", num_ord_classes=config_args.number_ord_classes,
+                             out_dim_caps=config_args.out_dim_caps, activation_fn="squash", num_ord_classes=config_args.number_ord_classes,
                              device=device)
         model.to(device)
         model = DDP(model, device_ids=[rank])
@@ -183,7 +183,7 @@ if __name__ == "__main__":
                 best_val_bal_acc = val_bal_acc
                 epochs_no_improve = 0
                 best_epoch_val_bal_acc = epoch
-                print("Saving model")
+                print("New best val accuracy. Saving model")
                 torch.save(model, config_args.path_to_save_outputs + "/Model/" + config_args.model_name + ".pt")
             else:
                 epochs_no_improve += 1
@@ -219,8 +219,6 @@ if __name__ == "__main__":
     if config_args.test: ### seguir aqui!
         if config_args.model_path == None:
             raise TypeError("Please specify the path to model by setting the parameter --model_path=\"path_to_model\"")
-        if config_args.epoch == None:
-            raise TypeError("Please specify the epoch of chosen model by setting the parameter --epoch=[int]")
         path = config_args.model_path
         model = torch.load(path)
 

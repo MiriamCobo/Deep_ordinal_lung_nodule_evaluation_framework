@@ -1,1 +1,1 @@
-nohup torchrun --nproc_per_node=2 --nnodes=1 main_M.py > train_5feb25B4_64ArchDropout_eta08_4classes.out 2>&1 &
+nohup torchrun --nproc_per_node=2 --nnodes=1 main_M.py > train_5feb25B2_exchangeTrainValLoadersCE_OrgArch_3classes.out 2>&1 &
