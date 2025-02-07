@@ -8,7 +8,7 @@ path_to_save_files = "/home/ubuntu/data/protoCapsExtension/ThreeDProtoCaps/Datas
 if not os.path.exists(path_to_save_files):
     os.makedirs(path_to_save_files)
 
-splitnumber = 1 ## change splitnumber to load all the 5 fold
+splitnumber = 2 ## change splitnumber to load all the 5 fold
 batch_size = 4
 crop_size = 48
 margin_too_big_size = 2

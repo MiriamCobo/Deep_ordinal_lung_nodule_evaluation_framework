@@ -117,8 +117,7 @@ if __name__ == "__main__":
 
         optimizer = torch.optim.AdamW(model.parameters(), lr=config_args.lr, weight_decay=0.01, amsgrad=True)
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            optimizer, mode='min', factor=0.1, patience=4, verbose=False
-        )
+            optimizer, mode='min', factor=0.1, patience=4)
 
         print("Training samples: " + str(len(train_loader.dataset)))
         print("Val samples: " + str(len(val_loader.dataset)))

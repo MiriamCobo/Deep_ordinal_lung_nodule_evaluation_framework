@@ -2,22 +2,6 @@ import nrrd
 import numpy as np
 import pandas as pd
 from tqdm import trange
-from monai.transforms import (
-    LoadImaged,
-    Rotate90d,
-    Flipd,
-    EnsureChannelFirstd,
-    CropForegroundd,
-    ResizeWithPadOrCrop,
-    Resized,
-    Spacingd,
-    ScaleIntensityRanged,
-    ToTensord,
-    Compose,
-    SqueezeDimd
-)
-from monai.data import Dataset, GridPatchDataset, PatchIterd, DataLoader
-from monai.utils import set_determinism
 import torch
 import argparse
 import os
@@ -31,6 +15,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import sys
 import ast
+from load_LungAmbition_test_data_2D import load_lungAmbition_2D
 # from test import test, test_indepth, test_indepth_attripredCorr, test_show
 
 # Set working directory
@@ -40,82 +25,6 @@ sys.path.append(data_directory)
 
 # Check the current working directory
 print("Current Working Directory:", os.getcwd())
-
-def preprocess_data(df_merged, batch_size, spatial_size=[32, 32, -1], padding=1, shuffle=False):
-    """
-    Load and preprocess nrrd data and corresponding masks from folders using MONAI.
-    
-    Parameters:
-    - df_merged: DataFrame containing paths to images and masks.
-    - resize_shape: Tuple (height, width) to resize 2D slices.
-    - padding: Number of pixels for bounding box padding.
-    - pad_depth: Boolean flag to decide padding along depth (z-axis).
-    
-    Returns:
-    - processed_data: Dictionary with resized images, masks, and IDs.
-    """
-    data_list = []
-
-    for _, row in df_merged.iterrows():
-        if len(row['SEG_Files']) > 0:
-            img_path = row['NRRD_File'].replace('tenerife/', '')
-            for seg_file in row['SEG_Files']:
-                seg_path = seg_file.replace('tenerife/', '')
-                data_list.append({
-                    "image": img_path,
-                    "seg": seg_path,
-                    "mal": row["Malignancy"],
-                    "id": row["ID_proteinData"],
-                    "seg_path": seg_path
-                })
-    # Define MONAI transforms
-    transforms = [
-        LoadImaged(keys=["image", "seg"]),
-        EnsureChannelFirstd(keys=["image", "seg"]),
-        Rotate90d(keys=["image", "seg"], k=3, spatial_axes=(0, 1)),
-        Flipd(keys=["image", "seg"], spatial_axis=1),
-        CropForegroundd(keys=["image", "seg"], source_key="seg", k_divisible=1, margin=[1, 1, 0]),
-        Resized(keys=["image", "seg"], spatial_size=spatial_size),
-        ScaleIntensityRanged(keys=["image"], a_min=-1400, a_max=400, b_min=0.0, b_max=1.0, clip=True),
-        # ToTensord(keys=["image", "seg"])
-    ]
-
-    # Create a dataset and loader for 3D preprocessing
-    # dataset = Dataset(data=data_list, transform=transforms)
-    # loader = DataLoader(dataset, batch_size=1, shuffle=False)
-
-    # for 2D preprocessing
-    volume_ds = Dataset(data=data_list, transform=transforms)
-
-    patch_func = PatchIterd(
-        keys=["image", "seg"],
-        patch_size=(None, None, 1),  # Extract slice by slice along the last dimension
-        start_pos=(0, 0, 0)
-    )
-
-    # Define the patch-level transformations
-    patch_transform = Compose(
-        [
-            SqueezeDimd(keys=["image", "seg"], dim=-1),  # Squeeze the last dimension (depth becomes slices)
-        ]
-    )
-
-    patch_ds = GridPatchDataset(
-        data=volume_ds,
-        patch_iter=patch_func,
-        transform=patch_transform,
-        with_coordinates=False  # No need for coordinates
-    )
-
-
-    loader = DataLoader(
-        patch_ds,
-        batch_size=batch_size, 
-        num_workers=2,  # Number of worker threads
-        pin_memory=torch.cuda.is_available()
-    )
-    
-    return loader
 
 def unravel_index(index, shape):
     out = []
@@ -249,7 +158,7 @@ if __name__ == "__main__":
     # select only columns
     df_merged = df_merged[['ID_proteinData', 'Group', 'Stage_category', 'NRRD_File', 'SEG_Files', 'Cancer_Status', 'TimeYears_CT_blood']]
     # filter patients where Group is False_Positive
-    df_merged = df_merged[df_merged['Group'] != 'False_Positive']
+    # df_merged = df_merged[df_merged['Group'] != 'False_Positive']
     # if Cancer_Status is 1, then filer only if TimeYears_CT_blood is 0
     df_merged = df_merged[(df_merged['Cancer_Status'] == 0) | ((df_merged['Cancer_Status'] == 1) & (df_merged['TimeYears_CT_blood'] == 0))]
     # skip patients where SEG_Files is an empty listMalignancy
@@ -257,7 +166,7 @@ if __name__ == "__main__":
     # define a new malignancy column, if Cancer_Status is 0, then malignancy is 1, else 5
     df_merged['Malignancy'] = df_merged['Cancer_Status'].apply(lambda x: 1 if x == 0 else 5)
     print("Total number of malignancy labels:", df_merged.Malignancy.value_counts())
-
+    print("Group labels:", df_merged.Group.value_counts())
     # read csv file containing nodule bounding box sizes
     df_seg_dimensions = pd.read_csv('/home/ubuntu/data/LungAmbition/Excel/SEG_bounding_box_dimensions_15enero25.csv')
 
@@ -293,7 +202,7 @@ if __name__ == "__main__":
         raise TypeError(
             "Please specify, whether you want to run the training or testing code by setting the parameter --train=True or --test=True")
 
-    test_loader = preprocess_data(df_merged, batch_size=args.batch_size, padding=1, shuffle=False)
+    test_loader = load_lungAmbition_2D(df_merged, batch_size=args.batch_size, crop_size=32, margin_too_big_size=2, shuffle=False)
 
     if args.test:
         if args.model_path == None:

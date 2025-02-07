@@ -14,6 +14,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.tree import DecisionTreeClassifier
 from loss import xcaps_loss
+import pandas as pd
 
 
 def test(testmodel, data_loader, arguments):
@@ -99,6 +100,10 @@ def test(testmodel, data_loader, arguments):
     ### calculate global confusion matrix with pred_label and gold_label
     pred_label = np.concatenate(pred_label)
     gold_label = np.concatenate(gold_label)
+    path_to_save = "/home/ubuntu/data/protoCapsExtension/Original_ProtoCaps_lidc-idri/Results_3D_LIDC_IDRI"
+    # put in a df
+    results = pd.DataFrame({'gold_label': gold_label, 'pred_label': pred_label})
+    results.to_csv(os.path.join(path_to_save, 'OrigProtoCaps3D_6feb25.csv'), index=False)
     global_confusion_matrix = confusion_matrix(gold_label, pred_label, labels=[1, 2, 3, 4, 5])
     # Create the plot
     plt.figure(figsize=(8, 6))
