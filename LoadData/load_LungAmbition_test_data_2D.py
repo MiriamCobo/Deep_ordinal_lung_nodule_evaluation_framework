@@ -28,97 +28,145 @@ def scale_intensity_range(image, a_min, a_max, b_min, b_max, clip=True):
         image = np.clip(image, b_min, b_max)
     return image
 
-def crop_to_nodule_2D(image, mask, centroid, cropout_square_size=32, margin_too_big_size=2):
+def compute_bounding_box(mask, margin=2):
     """
-    Crops a 3D region around the nodule, ensuring all slices with mask.sum() > 0 are included.
+    Compute the bounding box around the segmentation mask with an optional margin.
 
     Parameters:
-    - image (np.ndarray): 3D volume of the scan (z, y, x).
-    - mask (np.ndarray): 3D binary mask of the nodule (z, y, x).
-    - cropout_square_size (int): Size of the square crop for y, x. Depth is determined automatically.
-    - margin_too_big_size (int): Margin for large nodules.
+    - mask (np.ndarray): 3D binary mask.
+    - margin (int): Extra space to add to the bounding box.
 
     Returns:
-    - new_img (np.ndarray): Cropped 3D image.
+    - min_coords (np.ndarray): Minimum bounding box coordinates.
+    - max_coords (np.ndarray): Maximum bounding box coordinates.
+    """
+    mask_coords = np.array(np.where(mask > 0))  # Get coordinates of the mask
+    min_coords = mask_coords.min(axis=1) - margin  # Expand the box
+    max_coords = mask_coords.max(axis=1) + 1 + margin  # Include max voxel
+
+    # Ensure bounds stay within image limits
+    min_coords = np.maximum(min_coords, 0)
+    max_coords = np.minimum(max_coords, np.array(mask.shape))
+
+    return min_coords, max_coords
+
+def compute_cube_size(mask, margin_too_big_size=2):
+    """
+    Computes the full bounding box dimensions of a 3D mask and ensures the cube includes the full nodule
+    by adding the margin_too_big_size.
+
+    Parameters:
+    - mask (np.ndarray): 3D binary mask.
+    - margin_too_big_size (int): Margin to expand the bounding box.
+
+    Returns:
+    - cube_size (np.ndarray): Bounding box size along (Z, Y, X).
+    - min_coords (np.ndarray): Minimum coordinates of the bounding box.
+    - max_coords (np.ndarray): Maximum coordinates of the bounding box.
+    """
+    mask_coords = np.array(mask.nonzero())  # Get all nonzero voxel coordinates
+
+    if mask_coords.shape[1] == 0:  # If the mask is empty
+        raise ValueError("The mask is empty. Cannot compute bounding box size.")
+
+    # Compute bounding box min/max
+    min_coords = mask_coords.min(axis=1) - margin_too_big_size
+    max_coords = mask_coords.max(axis=1) + 1 + margin_too_big_size  # +1 to include the last voxel
+
+    # Ensure bounds stay within image limits
+    min_coords = np.maximum(min_coords, 0)
+    max_coords = np.minimum(max_coords, np.array(mask.shape))
+
+    # Compute final cube size
+    cube_size = max_coords - min_coords
+
+    return cube_size, min_coords, max_coords
+
+def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_size=2):
+    """
+    Crops a region around the nodule from the given image and mask.
+    The Z-dimension is preserved while cropping in Y and X.
+
+    Parameters:
+    - image (np.ndarray): 3D volume of the scan.
+    - mask (np.ndarray): 3D binary mask of the nodule.
+    - centroid (tuple/list/np.ndarray): Center of the nodule.
+    - cropout_cube_size (int): Size of the cubic crop in Y and X. Default is 48.
+    - margin_too_big_size (int): Margin to add to the bounding box when the nodule is too large.
+
+    Returns:
+    - new_img (np.ndarray): Cropped image volume.
     - new_mask (np.ndarray): Cropped binary mask.
     """
+    cropout_cube_size_half = cropout_cube_size // 2
+
+    # Ensure mask is not empty
     if np.sum(mask) == 0:
-        raise ValueError("The mask is empty. Cannot crop.")
-    cropout_square_size_half = cropout_square_size / 2
-    # (x, y, z)
-    print(f"Original image mean: {image.mean()}, original mask max: {mask.max()}, original mask min: {mask.min()}")
+        raise ValueError("The mask is empty. Cannot calculate centroid for an empty mask.")
 
-    # Find depth range (z-min to z-max where mask is nonzero)
-    z_indices = np.where(mask.sum(axis=(1, 2)) > 0)[0]  # Get all non-empty slices
-    z_min, z_max = z_indices[0], z_indices[-1] + 1  # Ensure we include the last slice
+    # Compute the size of the bounding box including the whole mask
+    cube_size, min_coords, max_coords = compute_cube_size(mask, margin_too_big_size)
 
-    # Compute nodule mask size
-    nodule_mask_dims = np.array(mask.nonzero()).ptp(axis=1) + 1  # Dimensions of the nodule's mask
-    # ptp (peak-to-peak) calculates the range (max - min) along each dimension (x, y, z), representing the size of the nodule in each dimension.
-    # Check if the crop size is large enough
-    print(f"Before cropping: mask sum = {mask.sum()}")
-    if np.any(nodule_mask_dims[:2] > cropout_square_size):
-        print(f"The nodule is too large for the crop size. Nodule size: {nodule_mask_dims}")
-        mask_coords = np.array(np.where(mask > 0))  # Coordinates of non-zero elements
-        min_coords = mask_coords.min(axis=1) - margin_too_big_size  # Minimum coordinates along each dimension
-        max_coords = mask_coords.max(axis=1) + 1 + margin_too_big_size # Maximum coordinates along each dimension, +1 to include en index
+    # **Keep the full Z-dimension intact**
+    z_min, z_max = min_coords[0], max_coords[0]
 
-        # Ensure the bounding box stays within image limits
-        min_coords = np.maximum(min_coords, 0)  # Clip to ensure >= 0
-        max_coords = np.minimum(max_coords, np.array(image.shape))  # Clip to ensure <= image.shape
+    # **Check if the nodule is too big in Y or X**
+    if np.any(cube_size[1:] > cropout_cube_size):  # Only check Y and X
+        print(f"The nodule is too large for the crop size. Nodule size: {cube_size}")
 
-        # Crop the image and mask to the bounding box
-        cropped_img = image[min_coords[0]:max_coords[0], min_coords[1]:max_coords[1], z_min:z_max]
-        cropped_mask = mask[min_coords[0]:max_coords[0], min_coords[1]:max_coords[1], z_min:z_max]
-        print(f"Mask after cropping before resizing: {cropped_mask.sum()}")
-        # Calculate the scaling factors to resize to the target size
+        # Crop the image and mask using the bounding box
+        cropped_img = image[z_min:z_max, min_coords[1]:max_coords[1], min_coords[2]:max_coords[2]]
+        cropped_mask = mask[z_min:z_max, min_coords[1]:max_coords[1], min_coords[2]:max_coords[2]]
+
+        # Compute zoom factors **only for Y and X**
         crop_shape = cropped_img.shape
-        zoom_factors = (
-            cropout_square_size / crop_shape[0],
-            cropout_square_size / crop_shape[1],
-            1 # Depth is preserved
-        )
+        zoom_factors = [1, cropout_cube_size / crop_shape[1], cropout_cube_size / crop_shape[2]]  # Keep Z=1
         print("zoom_factors", zoom_factors)
-        # Resize the cropped image and mask
+
+        # Resize image and mask (keep Z intact)
         new_img = zoom(cropped_img, zoom_factors, order=3)  # Cubic interpolation for image
         new_mask = zoom(cropped_mask, zoom_factors, order=0)  # Nearest-neighbor interpolation for mask
-        print(f"Mask after resizing: {new_mask.sum()}")
+
     else:
-        print(f"Nodule is small enough for the crop size. Nodule size: {nodule_mask_dims}")
-        # Define cropout borders
-        cropout_border = [
-            [0, image.shape[0]],  # Y
-            [0, image.shape[1]],  # X
-            [z_min, z_max]        # Z (depth remains unchanged)
-        ]
+        # **Crop in Y and X using centroid, keep Z intact**
+        cropout_border = np.zeros((3, 2), dtype=int)
 
-        # **Step 3: Adjust cropping for (x, y)**
-        for d in range(2):  # Apply cropping only to (x, y)
-            lower_bound = int(centroid[d] - cropout_square_size_half)
-            upper_bound = int(centroid[d] + cropout_square_size_half)
+        for d in range(1, 3):  # Only process Y (1) and X (2), keep Z intact
+            lower_bound = int(centroid[d] - cropout_cube_size_half)
+            upper_bound = int(centroid[d] + cropout_cube_size_half)
 
-            # Ensure the crop is within image limits
-            cropout_border[d][0] = max(0, lower_bound)
-            cropout_border[d][1] = min(image.shape[d], upper_bound)
+            # Ensure crop stays within image bounds
+            if lower_bound < 0:
+                cropout_border[d, 0] = 0
+                cropout_border[d, 1] = cropout_cube_size
+            elif upper_bound > image.shape[d]:
+                cropout_border[d, 1] = image.shape[d]
+                cropout_border[d, 0] = image.shape[d] - cropout_cube_size
+            else:
+                cropout_border[d, 0] = lower_bound
+                cropout_border[d, 1] = upper_bound
 
-            # Adjust if the crop size is too small
-            if cropout_border[d][1] - cropout_border[d][0] < cropout_square_size:
-                if cropout_border[d][0] == 0:
-                    cropout_border[d][1] = min(image.shape[d], cropout_border[d][0] + cropout_square_size)
-                else:
-                    cropout_border[d][0] = max(0, cropout_border[d][1] - cropout_square_size)
+        # **Keep the full Z-range**
+        cropout_border[0, 0] = z_min
+        cropout_border[0, 1] = z_max
 
-        # **Step 4: Perform Cropping**
-        new_img = image[cropout_border[0][0]:cropout_border[0][1],
-                        cropout_border[1][0]:cropout_border[1][1],
-                        cropout_border[2][0]:cropout_border[2][1]]
+        # Crop the image and mask
+        new_img = image[cropout_border[0, 0]:cropout_border[0, 1],
+                        cropout_border[1, 0]:cropout_border[1, 1],
+                        cropout_border[2, 0]:cropout_border[2, 1]]
 
-        new_mask = mask[cropout_border[0][0]:cropout_border[0][1],
-                        cropout_border[1][0]:cropout_border[1][1],
-                        cropout_border[2][0]:cropout_border[2][1]]
-        print(f"After redefining cropout borders: mask sum = {new_mask.sum()}")
-    # print(f"New shape image {new_img.shape} and mask {new_mask.shape}")
-    print(f"New image mean: {new_img.mean()}, new mask max: {new_mask.max()}, new mask min: {new_mask.min()}")
+        new_mask = mask[cropout_border[0, 0]:cropout_border[0, 1],
+                        cropout_border[1, 0]:cropout_border[1, 1],
+                        cropout_border[2, 0]:cropout_border[2, 1]]
+
+    # Ensure the cropped mask is not empty
+    if new_mask.sum() == 0:
+        raise ValueError("The mask is empty. Check!")
+
+    # Check that the output sizes match expectations
+    assert new_img.shape[1:] == (cropout_cube_size, cropout_cube_size), \
+        f"Image shape is {new_img.shape}, expected (_, {cropout_cube_size}, {cropout_cube_size})"
+
     return new_img, new_mask
 
 class LungAmbitionDataset2D(Dataset):

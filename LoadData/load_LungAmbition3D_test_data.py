@@ -24,7 +24,7 @@ def calculate_centroid(mask):
     coords = np.argwhere(mask > 0)
     
     # Calculate the mean of each dimension
-    centroid = coords.mean(axis=0)
+    centroid = np.round(coords.mean(axis=0)).astype(int)
     
     return tuple(centroid)
 
@@ -56,6 +56,38 @@ def compute_bounding_box(mask, margin=2):
 
     return min_coords, max_coords
 
+def compute_cube_size(mask, margin_too_big_size=2):
+    """
+    Computes the full bounding box dimensions of a 3D mask and ensures the cube includes the full nodule
+    by adding the margin_too_big_size.
+
+    Parameters:
+    - mask (np.ndarray): 3D binary mask.
+    - margin_too_big_size (int): Margin to expand the bounding box.
+
+    Returns:
+    - cube_size (np.ndarray): Bounding box size along (Z, Y, X).
+    - min_coords (np.ndarray): Minimum coordinates of the bounding box.
+    - max_coords (np.ndarray): Maximum coordinates of the bounding box.
+    """
+    mask_coords = np.array(mask.nonzero())  # Get all nonzero voxel coordinates
+
+    if mask_coords.shape[1] == 0:  # If the mask is empty
+        raise ValueError("The mask is empty. Cannot compute bounding box size.")
+
+    # Compute bounding box min/max
+    min_coords = mask_coords.min(axis=1) - margin_too_big_size
+    max_coords = mask_coords.max(axis=1) + 1 + margin_too_big_size  # +1 to include the last voxel
+
+    # Ensure bounds stay within image limits
+    min_coords = np.maximum(min_coords, 0)
+    max_coords = np.minimum(max_coords, np.array(mask.shape))
+
+    # Compute final cube size
+    cube_size = max_coords - min_coords
+
+    return cube_size, min_coords, max_coords
+
 def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_size=2):
     """
     Crops a cube around the nodule from the given image and mask.
@@ -77,8 +109,8 @@ def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_s
     if np.sum(mask) == 0:
         raise ValueError("The mask is empty. Cannot calculate centroid for an empty mask.")
 
-    # Compute nodule size (extent of nonzero values in each axis)
-    nodule_mask_dims = np.array(mask.nonzero()).ptp(axis=1) + 1  # Peak-to-peak (max - min)
+    # Compute the size of the cube including the whole mask (not only the nodule!)
+    nodule_mask_dims = compute_cube_size(mask)
 
     if np.any(nodule_mask_dims > cropout_cube_size):
         # Nodule is too large: Compute bounding box with margin and resize
@@ -100,27 +132,23 @@ def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_s
         new_mask = zoom(cropped_mask, zoom_factors, order=0)  # Nearest-neighbor interpolation for mask
 
     else:
-        # Compute min and max coordinates of the nodule
-        min_coords, max_coords = compute_bounding_box(mask, margin=0)
-
-        # Compute center of the nodule bounding box
-        bbox_center = (min_coords + max_coords) // 2
-
-        # Adjust cropping so it remains within the image and still centered on the nodule
+        # Define cropout borders using centroid
         cropout_border = np.zeros((3, 2), dtype=int)
 
         for d in range(3):
-            lower_bound = bbox_center[d] - cropout_cube_size_half
-            upper_bound = bbox_center[d] + cropout_cube_size_half
+            lower_bound = int(centroid[d] - cropout_cube_size_half)
+            upper_bound = int(centroid[d] + cropout_cube_size_half)
 
             # Ensure crop stays within image bounds
             if lower_bound < 0:
-                cropout_border[d] = [0, cropout_cube_size]
+                cropout_border[d, 0] = 0
+                cropout_border[d, 1] = cropout_cube_size
             elif upper_bound > image.shape[d]:
-                cropout_border[d] = [image.shape[d] - cropout_cube_size, image.shape[d]]
+                cropout_border[d, 1] = image.shape[d]
+                cropout_border[d, 0] = image.shape[d] - cropout_cube_size
             else:
-                cropout_border[d] = [lower_bound, upper_bound]
-
+                cropout_border[d, 0] = lower_bound
+                cropout_border[d, 1] = upper_bound
         # Crop the image and mask
         new_img = image[cropout_border[0, 0]:cropout_border[0, 1],
                         cropout_border[1, 0]:cropout_border[1, 1],
@@ -130,9 +158,12 @@ def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_s
                         cropout_border[1, 0]:cropout_border[1, 1],
                         cropout_border[2, 0]:cropout_border[2, 1]]
 
+
     # Ensure the cropped mask is not empty
     if new_mask.sum() == 0:
         raise ValueError("The mask is empty. Check!")
+    # check output sizes are cropout_cube_size, cropout_cube_size, cropout_cube_size
+    assert new_img.shape == (cropout_cube_size, cropout_cube_size, cropout_cube_size), f"Image shape is {new_img.shape}"
 
     return new_img, new_mask
 
