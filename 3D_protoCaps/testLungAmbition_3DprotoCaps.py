@@ -31,7 +31,8 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import sys
 import ast
-from load_LungAmbition_test_data import load_lungAmbition
+sys.path.append("/home/ubuntu/data/ZZ_miriam/ProtoCapsExtension/LoadData")
+from load_LungAmbition3D_test_data import load_lungAmbition
 from loss import xcaps_loss
 # from test import test, test_indepth, test_indepth_attripredCorr, test_show
 
@@ -117,7 +118,7 @@ def test_only_model_custom(testmodel, data_loader, path_to_save_figs, arguments)
         df = pd.DataFrame({'ID_proteinData': id_patient, 'y_true_mal': y_true_mal, 'y_pred_mal': y_pred_mal, 'seg_path': seg_path})
         os.makedirs(path_to_save_figs, exist_ok=True)
         # save df as csv
-        df.to_csv(os.path.join(path_to_save_figs, f"CorrectSizesCorrectCropRun_4feb25_modelGlobal_noProto_malignancy_predictions.csv"), index=False)
+        df.to_csv(os.path.join(path_to_save_figs, f"CorrectSizesCorrectCropRun_8feb25_modelGlobal_noProto_malignancy_predictions.csv"), index=False)
         plt.figure(figsize=(8, 6))
         mal_confusion_matrix = confusion_matrix(df['y_true_mal'], df['y_pred_mal'], labels=[1, 2, 3, 4, 5])
         sns.heatmap(mal_confusion_matrix, annot=True, fmt="d", cmap="Blues", xticklabels=[1, 2, 3, 4, 5],
@@ -125,7 +126,7 @@ def test_only_model_custom(testmodel, data_loader, path_to_save_figs, arguments)
         plt.xlabel("Predicted Malignancy")
         plt.ylabel("True Malignancy")
         plt.title(f"Malignancy Confusion Matrix Lung Ambition for the model (no prototypes)")
-        plt.savefig(os.path.join(path_to_save_figs, f"CorrectSizesCorrectCropRun_4feb25_modelGlobal_noProto_malignancy_confusion.png"))
+        plt.savefig(os.path.join(path_to_save_figs, f"CorrectSizesCorrectCropRun_8feb25_modelGlobal_noProto_malignancy_confusion.png"))
         plt.close()
     return correct_mal / len(data_loader.dataset)
 
