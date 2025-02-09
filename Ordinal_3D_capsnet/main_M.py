@@ -10,13 +10,14 @@ import torch
 import datetime
 import numpy as np
 from model.models_M import SimplerThreeDCapsNet
-from model.loading_lidc import load_lidc
 from model.train_M import train_model
 from model.test_M import val_lidc, test_lidc
 import pandas as pd
 from sklearn.utils import class_weight
 import logging
 from model.plots import plot_training_metrics
+sys.path.append('/home/ubuntu/data/ZZ_miriam/ProtoCapsExtension/LoadData')
+from loading_LIDC_8feb import load_lidc
 # for paralelization
 import torch.optim as optim
 import torch.distributed as dist
@@ -109,7 +110,7 @@ if __name__ == "__main__":
     all_epochs_metrics = pd.DataFrame(columns=['epoch', 'train_loss', 'train_acc', 'train_bal_acc', 'train_mae', 'train_uoc_index', 'train_QWK', 'train_correct_att_within1_norm', 'train_correct_att_norm', 'val_loss', 'val_acc', 'val_bal_acc', 'val_mae', 'val_uoc_index', 'val_QWK', 'val_correct_att_within1_norm', 'val_correct_att_norm'])
     if config_args.train: ### revise this!!!
         model = SimplerThreeDCapsNet(input_size=[1, *resize_shape], numcaps=numattributes, routings=config_args.routings,
-                             out_dim_caps=config_args.out_dim_caps, activation_fn="squash", num_ord_classes=config_args.number_ord_classes,
+                             out_dim_caps=config_args.out_dim_caps, activation_fn="softmax", num_ord_classes=config_args.number_ord_classes,
                              device=device)
         model.to(device)
         model = DDP(model, device_ids=[rank])
