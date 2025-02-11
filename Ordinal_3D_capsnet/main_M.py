@@ -16,12 +16,14 @@ import pandas as pd
 from sklearn.utils import class_weight
 import logging
 from model.plots import plot_training_metrics
-sys.path.append('/home/ubuntu/data/ZZ_miriam/ProtoCapsExtension/LoadData')
+sys.path.append('/gpfs/projects/computacion/cobom/data/ZZ_miriam/ProtoCapsExtension/LoadData')
 from loading_LIDC_8feb import load_lidc
 # for paralelization
 import torch.optim as optim
 import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel as DDP
+import gc
+import torch.multiprocessing as mp
 
 torch.cuda.empty_cache()
 
@@ -30,7 +32,8 @@ if __name__ == "__main__":
     import os
     import json
     from types import SimpleNamespace
-
+    torch.cuda.empty_cache()
+    mp.set_start_method("forkserver", force=True)
     parser = argparse.ArgumentParser(description="ThreeDCaps")
     parser.add_argument('--config', type=str, default="config.json", help="Path to JSON config file")
     # Parse the arguments
@@ -64,14 +67,40 @@ if __name__ == "__main__":
         print("Running in training mode...")
     elif getattr(config_args, "test", True):
         print("Running in testing mode...")
+
+    # get gpu
+    # str_cuda=config_args.gpu_device
+    # device = torch.device(str_cuda if torch.cuda.is_available() else "cpu")
+    # paralelization
+    # Initialize process group
+    dist.init_process_group(backend='nccl')
+
+    # Set up device
+    rank = dist.get_rank()
+    world_size = dist.get_world_size()
+    torch.cuda.set_device(rank)
+    device = torch.device(f"cuda:{rank}")
+
+    # Set memory limits to prevent excessive RAM usage
+    torch.cuda.set_per_process_memory_fraction(0.8, device=rank)  # Limits PyTorch memory allocation
+    # Ensure PyTorch multiprocessing does not fork too many threads
+    os.environ["OMP_NUM_THREADS"] = "1"
+
+    seed = 1
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed(seed)
+    np.random.seed(seed)
+    logging.basicConfig(stream=sys.stdout, level=logging.INFO)
     
     train_loader, val_loader, test_loader, attr_label_names = load_lidc(batch_size=config_args.batch_size,
                                                       resize_shape=config_args.crop_size,
                                                       splitnumber=config_args.splitnumber,
                                                       path_to_save_files=config_args.path_to_save_dataset,
                                                       margin_too_big_size=config_args.margin_too_big_size, 
-                                                      number_ord_classes=config_args.number_ord_classes)
+                                                      number_ord_classes=config_args.number_ord_classes,
+                                                      rank = rank, num_replicas = world_size)
     print(f"Loaded LIDC data for fold {config_args.splitnumber}")
+    sys.stdout.flush()
     first_item = next(iter(train_loader))
     numattributes=first_item[2].shape[1]
     # train_loader contains x, y_mask, y_attributes, y_mal, sampleID
@@ -87,25 +116,6 @@ if __name__ == "__main__":
     print("All attributes in dataset: " + str(attr_label_names))
     print("Attributes used in privileged information: " + str(attr_label_names_privileged_info))
 
-
-    # get gpu
-    # str_cuda=config_args.gpu_device
-    # device = torch.device(str_cuda if torch.cuda.is_available() else "cpu")
-    # paralelization
-    # Initialize process group
-    dist.init_process_group(backend='nccl')
-
-    # Set up device
-    rank = dist.get_rank()
-    torch.cuda.set_device(rank)
-    device = torch.device(f"cuda:{rank}")
-
-    seed = 1
-    torch.manual_seed(seed)
-    torch.cuda.manual_seed(seed)
-    np.random.seed(seed)
-    logging.basicConfig(stream=sys.stdout, level=logging.INFO)
-
     resize_shape=(config_args.crop_size, config_args.crop_size, config_args.crop_size)
     all_epochs_metrics = pd.DataFrame(columns=['epoch', 'train_loss', 'train_acc', 'train_bal_acc', 'train_mae', 'train_uoc_index', 'train_QWK', 'train_correct_att_within1_norm', 'train_correct_att_norm', 'val_loss', 'val_acc', 'val_bal_acc', 'val_mae', 'val_uoc_index', 'val_QWK', 'val_correct_att_within1_norm', 'val_correct_att_norm'])
     if config_args.train: ### revise this!!!
@@ -113,8 +123,17 @@ if __name__ == "__main__":
                              out_dim_caps=config_args.out_dim_caps, activation_fn="softmax", num_ord_classes=config_args.number_ord_classes,
                              device=device)
         model.to(device)
-        model = DDP(model, device_ids=[rank])
+        model = DDP(
+        model,
+        device_ids=[rank], 
+        output_device=rank,
+        find_unused_parameters=True,  # Helps if model has conditional branches
+        broadcast_buffers=False,  # Reduces memory usage
+        gradient_as_bucket_view=True  # Optimizes memory use for gradient communication
+        )
+        torch.cuda.empty_cache()
         print(model)
+        sys.stdout.flush()
 
         optimizer = torch.optim.AdamW(model.parameters(), lr=config_args.lr, weight_decay=0.01, amsgrad=True)
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
@@ -207,6 +226,8 @@ if __name__ == "__main__":
                                                            val_usual_metrics_mal['qwk'],
                                                            val_correct_att_within1_norm, val_correct_att_norm]], columns=all_epochs_metrics.columns)], ignore_index=True)
             sys.stdout.flush()
+            torch.cuda.empty_cache()
+            gc.collect()
         print(f"Training completed, best validation balanced accuracy: {best_val_bal_acc} at epoch {best_epoch_val_bal_acc}")
         # plot training and validation metrics
         path_to_save_figs = config_args.path_to_save_outputs + "/Figures/" + "training_val_metrics_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".png"
