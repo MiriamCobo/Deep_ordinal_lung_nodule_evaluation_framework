@@ -76,7 +76,7 @@ class DenseCapsule(nn.Module):
 
         # The prior for coupling coefficient, initialized as zeros.
         # b.size = [batch, out_num_caps, in_num_caps]
-        b = torch.zeros(x.size(0), self.out_num_caps, self.in_num_caps, device=self.device)
+        b = torch.zeros(x.size(0), self.out_num_caps, self.in_num_caps, device=x.device) ## change to x.device for umap!!
         # the coupling coefficients are critical in routing-by-agreement algorithm
         # Initializes all logits to 0, meaning that all input capsules 
         # are initially equally "coupled" to all output capsules
@@ -161,10 +161,10 @@ class PrimaryCapsule(nn.Module):
         super(PrimaryCapsule, self).__init__()
         self.dim_caps = dim_caps
         self.conv = nn.Conv3d(in_channels, out_channels, kernel_size=kernel_size, stride=stride, padding=padding)
-        # self.batch_norm = nn.BatchNorm3d(out_channels) # adding batch normalization
+        self.batch_norm = nn.BatchNorm3d(out_channels) # adding batch normalization
     def forward(self, x):
         outputs = self.conv(x)
-        # outputs = self.batch_norm(outputs) # adding batch normalization
+        outputs = self.batch_norm(outputs) # adding batch normalization
         outputs = outputs.view(x.size(0), -1, self.dim_caps) # x.size(0) is the batch size
         # -1 tells pytorch to automatically infer this dimension based on the remaining dimensions
         return squash(outputs)

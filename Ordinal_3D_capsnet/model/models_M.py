@@ -21,15 +21,15 @@ class SimplerThreeDCapsNet(nn.Module):
 
         # Layer 1: Just a conventional Conv3D layer, there is only one channel
         self.conv1 = nn.Sequential(
-            nn.Conv3d(in_channels=input_size[0], out_channels=64, kernel_size=9, stride=1, padding=0),
+            nn.Conv3d(in_channels=input_size[0], out_channels=32, kernel_size=9, stride=1, padding=0),
             nn.ReLU(inplace=True),
-            nn.BatchNorm3d(64),
+            nn.BatchNorm3d(32),
         ) # output size (B, 32, 46, 46)
         ## input size (32, 32, 32) -> output size (32, 28, 28, 28) (kernel 5 -> no learning)
         ### input size (32, 32, 32) -> output size (128, 24, 24, 24) (kernel 9)
         #### input size (32, 32, 32) -> output size (64, 24, 24, 24) (kernel 9)
         # Layer 2: Conv3D layer with `squash` activation, then reshape to [None, num_caps, dim_caps]
-        self.primarycaps = PrimaryCapsule(64, 64, 8, kernel_size=9, stride=2, padding=0)
+        self.primarycaps = PrimaryCapsule(32, 32, 8, kernel_size=9, stride=2, padding=0)
         # basically this is a Conv3D with squash and reshaping the output
         # (B,32,22,22,22) then resizing to (B,42592,8)
         ## -> (64, 24, 24, 24) then resizing to (B, 110592, 8)
@@ -37,7 +37,7 @@ class SimplerThreeDCapsNet(nn.Module):
         #### (64,8,8,8) then resizing to (B, 4096, 8)
 
         # Layer 3: Capsule layer. Routing algorithm works here.
-        self.digitcaps = DenseCapsule(in_num_caps=4096, in_dim_caps=8,
+        self.digitcaps = DenseCapsule(in_num_caps=2048, in_dim_caps=8,
                                         out_num_caps=numcaps, out_dim_caps=out_dim_caps, device=self.device, routings=routings,
                                         activation_fn=activation_fn) # out_dim_caps is 16 in the original implementation
         # output shape is (B, out_num_caps, out_dim_caps), i.e., (B, 8, 16)

@@ -93,6 +93,8 @@ class DenseCapsule(nn.Module):
             elif self.activation_fn == "sigmoid":
                 c = torch.sigmoid(b)
             # shape of c is [batch, out_num_caps, in_num_caps]
+            elif self.activation_fn == "squash":
+                c = squash(b, axis=-1)
 
             # At last iteration, use `x_hat` to compute `outputs` in order to backpropagate gradient
             if i == self.routings - 1: ## final iteration
@@ -159,9 +161,10 @@ class PrimaryCapsule(nn.Module):
         super(PrimaryCapsule, self).__init__()
         self.dim_caps = dim_caps
         self.conv = nn.Conv3d(in_channels, out_channels, kernel_size=kernel_size, stride=stride, padding=padding)
-
+        self.batch_norm = nn.BatchNorm3d(out_channels) # adding batch normalization
     def forward(self, x):
         outputs = self.conv(x)
+        outputs = self.batch_norm(outputs) # adding batch normalization
         outputs = outputs.view(x.size(0), -1, self.dim_caps) # x.size(0) is the batch size
         # -1 tells pytorch to automatically infer this dimension based on the remaining dimensions
         return squash(outputs)

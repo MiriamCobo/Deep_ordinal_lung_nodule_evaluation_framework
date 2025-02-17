@@ -74,3 +74,4 @@ def plot_training_metrics(df, path_to_save_figs, names_attributes):
 
     plt.tight_layout()
     plt.savefig(path_to_save_figs, dpi=300)
+    plt.close()

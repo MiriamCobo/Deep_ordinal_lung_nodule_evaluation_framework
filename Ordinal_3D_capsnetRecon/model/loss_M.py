@@ -5,27 +5,35 @@ Loss function
 import torch
 from torch import nn
 import torch.nn.functional as F
-from dlordinal.losses import BinomialCrossEntropyLoss
+from dlordinal.losses import BinomialCrossEntropyLoss, BetaCrossEntropyLoss, PoissonCrossEntropyLoss
+import numpy as np
 # from monai.losses import DiceLoss
 
 
 def total_loss(y, y_pred, attr_gt, attr_pred, lam_attr,
                sample_id, idx_with_attri, ord_weights, num_ord_classes, device, arguments):
-    # L_recon = nn.MSELoss()(x_recon, x) # we can improve this loss: DiceLoss
-
-    L_pred = BinomialCrossEntropyLoss(num_classes=num_ord_classes, weight=ord_weights, eta=0.9).to(device)(y_pred, y)
-
+    # print(f"Debugging: y_pred: {y_pred}")  
+    # print(f"Debugging: y: {y}") 
+    # print(f"🔎 Before squeeze: y shape = {y.shape}, unique values: {torch.unique(y)}")
+    if y.dim() > 1 and y.shape[-1] == 1:
+        y = y.squeeze(dim=-1)  # Remove only if last dim is 1
+    y = y.long() 
+    # print(f"🔎 After squeeze: y shape = {y.shape}, unique values: {torch.unique(y)}")
+    # L_pred = nn.CrossEntropyLoss(weight=ord_weights).to(device)(y_pred, y)
+    # L_pred = BinomialCrossEntropyLoss(num_classes=num_ord_classes, weight=ord_weights, eta=0.8).to(device)(y_pred, y)
+    L_pred = BetaCrossEntropyLoss(num_classes=num_ord_classes, weight=ord_weights, eta=0.5).to(device)(y_pred, y)
+    # L_pred = PoissonCrossEntropyLoss(num_classes=num_ord_classes, weight=ord_weights, eta=0.5).to(device)(y_pred, y)
     batchidx_with_attri = []
     for i in range(len(sample_id)):
         if sample_id[i] in idx_with_attri:
             batchidx_with_attri.append(i)
-    L_attr = 0.0
+    L_attr = 0.0 #torch.tensor(0.0, device=device) 
     for i in range(attr_gt.shape[-1]):
         L_attr += nn.MSELoss().to(device)(attr_pred[batchidx_with_attri, i], attr_gt[batchidx_with_attri, i])
 
-        total_loss = L_pred + lam_attr * L_attr
+    total_loss = L_pred + lam_attr * L_attr
         
-    return total_loss, L_pred, L_attr
+    return total_loss, L_pred, lam_attr * L_attr
 
 # class BinomialUnimodal_MSE_Loss_K3(nn.Module):
 #     def __init__(self):

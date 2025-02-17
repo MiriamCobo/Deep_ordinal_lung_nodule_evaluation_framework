@@ -8,13 +8,13 @@ path_to_save_files = "/home/ubuntu/data/protoCapsExtension/ThreeDProtoCaps/Datas
 if not os.path.exists(path_to_save_files):
     os.makedirs(path_to_save_files)
 
-splitnumber = 2 ## change splitnumber to load all the 5 fold
+splitnumber = 1 ## change splitnumber to load all the 5 fold
 batch_size = 4
-crop_size = 48
-margin_too_big_size = 2
-num_ord_classes=3
+crop_size = 32
+margin_too_big_size = 0
+num_ord_classes=4
 
-train_loader, val_loader, test_loader = load_lidc(path_to_save_files=path_to_save_files, 
+train_loader, vclasses3_margin0al_loader, test_loader = load_lidc(path_to_save_files=path_to_save_files, 
                                                   splitnumber=splitnumber, batch_size=batch_size, resize_shape=crop_size,
                                                   margin_too_big_size=margin_too_big_size,
                                                   number_ord_classes=num_ord_classes)

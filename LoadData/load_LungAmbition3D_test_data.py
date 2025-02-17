@@ -34,7 +34,7 @@ def scale_intensity_range(image, a_min, a_max, b_min, b_max, clip=True):
         image = np.clip(image, b_min, b_max)
     return image
 
-def compute_bounding_box(mask, margin=2):
+def compute_bounding_box(mask, margin=0):
     """
     Compute the bounding box around the segmentation mask with an optional margin.
 
@@ -56,7 +56,7 @@ def compute_bounding_box(mask, margin=2):
 
     return min_coords, max_coords
 
-def compute_cube_size(mask, margin_too_big_size=2):
+def compute_cube_size(mask, margin_too_big_size=0):
     """
     Computes the full bounding box dimensions of a 3D mask and ensures the cube includes the full nodule
     by adding the margin_too_big_size.
@@ -86,9 +86,9 @@ def compute_cube_size(mask, margin_too_big_size=2):
     # Compute final cube size
     cube_size = max_coords - min_coords
 
-    return cube_size, min_coords, max_coords
+    return cube_size
 
-def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_size=2):
+def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_size=0):
     """
     Crops a cube around the nodule from the given image and mask.
 
@@ -113,21 +113,54 @@ def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_s
     nodule_mask_dims = compute_cube_size(mask)
 
     if np.any(nodule_mask_dims > cropout_cube_size):
-        # Nodule is too large: Compute bounding box with margin and resize
-        print(f"The nodule is too large for the crop size. Nodule size: {nodule_mask_dims}")
+        # **Nodule is too large in at least one dimension → Apply selective zoom**
+        print(f"The nodule is too large for the crop size. Mask volume size: {nodule_mask_dims}")
 
         min_coords, max_coords = compute_bounding_box(mask, margin_too_big_size)
 
-        # Crop the image and mask
-        cropped_img = image[min_coords[0]:max_coords[0], min_coords[1]:max_coords[1], min_coords[2]:max_coords[2]]
-        cropped_mask = mask[min_coords[0]:max_coords[0], min_coords[1]:max_coords[1], min_coords[2]:max_coords[2]]
+        # **Step 1: Crop a `cropout_cube_size` region normally in valid dimensions**
+        cropout_border = np.zeros((3, 2), dtype=int)
 
-        # Compute zoom factors
-        crop_shape = cropped_img.shape
-        zoom_factors = [cropout_cube_size / s for s in crop_shape]
-        print("zoom_factors", zoom_factors)
+        for d in range(3):
+            if nodule_mask_dims[d] > cropout_cube_size:
+                # If dimension is too large, take full bounding box
+                cropout_border[d, 0] = min_coords[d]
+                cropout_border[d, 1] = max_coords[d]
+            else:
+                # Crop a fixed `cropout_cube_size` around the centroid
+                lower_bound = int(centroid[d] - cropout_cube_size_half)
+                upper_bound = int(centroid[d] + cropout_cube_size_half)
 
-        # Resize image and mask
+                # Ensure crop stays within image bounds
+                if lower_bound < 0:
+                    cropout_border[d, 0] = 0
+                    cropout_border[d, 1] = cropout_cube_size
+                elif upper_bound > image.shape[d]:
+                    cropout_border[d, 1] = image.shape[d]
+                    cropout_border[d, 0] = image.shape[d] - cropout_cube_size
+                else:
+                    cropout_border[d, 0] = lower_bound
+                    cropout_border[d, 1] = upper_bound
+
+        # **Step 2: Crop the image and mask**
+        cropped_img = image[cropout_border[0, 0]:cropout_border[0, 1],
+                            cropout_border[1, 0]:cropout_border[1, 1],
+                            cropout_border[2, 0]:cropout_border[2, 1]]
+
+        cropped_mask = mask[cropout_border[0, 0]:cropout_border[0, 1],
+                            cropout_border[1, 0]:cropout_border[1, 1],
+                            cropout_border[2, 0]:cropout_border[2, 1]]
+
+        # **Step 3: Resize only dimensions that exceed cropout_cube_size**
+        crop_shape = np.array(cropped_img.shape)
+        zoom_factors = np.ones(3)  # Default: no zoom in any axis
+        for d in range(3):
+            if crop_shape[d] > cropout_cube_size:
+                zoom_factors[d] = cropout_cube_size / crop_shape[d]  # Scale down only this axis
+
+        print(f"Selective zoom factors: {zoom_factors}")
+
+        # **Resize image and mask**
         new_img = zoom(cropped_img, zoom_factors, order=3)  # Cubic interpolation for image
         new_mask = zoom(cropped_mask, zoom_factors, order=0)  # Nearest-neighbor interpolation for mask
 
@@ -175,9 +208,10 @@ class LungAmbitionDataset(Dataset):
     - data_list: List of dictionaries with 'image', 'seg', 'mal', 'id', and 'seg_path'.
     - crop_size: Size of the cropped cube.
     """
-    def __init__(self, data_list, crop_size):
+    def __init__(self, data_list, crop_size, type_processing="original"):
         self.data_list = data_list
         self.crop_size = crop_size
+        self.type_processing = type_processing
 
     def __len__(self):
         return len(self.data_list)
@@ -206,15 +240,51 @@ class LungAmbitionDataset(Dataset):
         img_np = np.flip(img_np, axis=1)
         seg_np = np.flip(seg_np, axis=1)
 
-        # Check nodule size and handle cropping/downsampling
-        seg_dim = np.array(seg_np.nonzero()).ptp(axis=1) + 1
-        if np.any(seg_dim > self.crop_size):
-            print(f"The nodule with id {identificator} is too large for the crop size. Nodule size: {seg_dim}. This nodule will be downsampled")
+        if self.type_processing == "original": ###
+            centroid = np.array(calculate_centroid(seg_np))  # Get (x, y, z) centroid
 
-        # Calculate centroid and preprocess
-        centroid = np.array(calculate_centroid(seg_np)).astype(int)
-        vol = scale_intensity_range(img_np, -1000, 400, 0, 1, clip=True)
-        new_img, new_mask = crop_to_nodule(vol, seg_np, centroid, self.crop_size)
+            # **Step 2: Define crop size and borders**
+            cropout_cube_size = self.crop_size  # 48³ Cube
+            cropout_cube_size_half = cropout_cube_size // 2
+            cropout_border = np.array([[0, img_np.shape[0]], 
+                                        [0, img_np.shape[1]], 
+                                        [0, img_np.shape[2]]])  # Default to full image bounds
+
+            # **Step 3: Adjust borders based on centroid position**
+            for d in range(3):  # Iterate over (x, y, z) dimensions
+                lower_bound = int(centroid[d] - cropout_cube_size_half)
+                upper_bound = int(centroid[d] + cropout_cube_size_half)
+
+                if lower_bound < 0:  # If out of bounds, shift to [0:crop_size]
+                    cropout_border[d, 1] = cropout_cube_size
+                elif upper_bound > img_np.shape[d]:  # If exceeding image size, shift
+                    cropout_border[d, 0] = img_np.shape[d] - cropout_cube_size
+                else:  # Normal case, keep it centered around centroid
+                    cropout_border[d, 0] = lower_bound
+                    cropout_border[d, 1] = upper_bound
+
+            # **Step 4: Crop image and mask using computed borders**
+            new_img = img_np[cropout_border[0, 0]:cropout_border[0, 1],
+                             cropout_border[1, 0]:cropout_border[1, 1],
+                             cropout_border[2, 0]:cropout_border[2, 1]]
+
+            new_mask = seg_np[cropout_border[0, 0]:cropout_border[0, 1],
+                              cropout_border[1, 0]:cropout_border[1, 1],
+                              cropout_border[2, 0]:cropout_border[2, 1]]
+
+            # **Check size consistency**
+            assert new_img.shape == (self.crop_size, self.crop_size, self.crop_size), f"Image shape is {new_img.shape}, expected {self.crop_size}"
+            assert new_mask.shape == (self.crop_size, self.crop_size, self.crop_size), f"Mask shape is {new_mask.shape}, expected {self.crop_size}"
+        else:
+            # Check nodule size and handle cropping/downsampling
+            seg_dim = np.array(seg_np.nonzero()).ptp(axis=1) + 1
+            if np.any(seg_dim > self.crop_size):
+                print(f"The nodule with id {identificator} is too large for the crop size. Nodule size: {seg_dim}. This nodule will be downsampled")
+
+            # Calculate centroid and preprocess
+            centroid = np.array(calculate_centroid(seg_np)).astype(int)
+            vol = scale_intensity_range(img_np, -1000, 400, 0, 1, clip=True)
+            new_img, new_mask = crop_to_nodule(vol, seg_np, centroid, self.crop_size)
 
         # Convert to PyTorch tensors
         new_img = torch.tensor(new_img, dtype=torch.float64).unsqueeze(0)  # Add channel dimension
@@ -228,7 +298,7 @@ class LungAmbitionDataset(Dataset):
             "seg_path": row["seg_path"]
         }
 
-def load_lungAmbition(df_merged, batch_size, spatial_size=[48, 48, 48], shuffle=False):
+def load_lungAmbition(df_merged, batch_size, spatial_size=[48, 48, 48], shuffle=False, type_processing=None):
     """
     Load and preprocess data into a PyTorch DataLoader.
 
@@ -260,7 +330,7 @@ def load_lungAmbition(df_merged, batch_size, spatial_size=[48, 48, 48], shuffle=
                 })
 
     # Create the Dataset and DataLoader
-    dataset = LungAmbitionDataset(data_list, crop_size)
+    dataset = LungAmbitionDataset(data_list, crop_size, type_processing)
     loader = DataLoader(
         dataset,
         batch_size=batch_size,

@@ -77,20 +77,21 @@ def calculate_metrics(y_true, y_pred, calculate_strategies=False):
         results_a_a (dict): A dictionary containing F_beta,ma, precision, and recall for aggresive strategy on both negative and positive class.
     """
     # Convert one-hot encoded labels to class indices
-    if len(y_true.shape) > 1:
-        y_true_classes = np.argmax(y_true, axis=1)
+    if y_true.ndim > 1 and y_true.shape[-1] == 1:
+        y_true_classes = np.squeeze(y_true, axis=-1)  # Remove only if last dim is 1
     else:
         y_true_classes = y_true
     if len(y_pred.shape) > 1:
         y_pred_classes = np.argmax(y_pred, axis=1)
     else:
         y_pred_classes = y_pred
-    # map: 0 → 0, (1,2) → 1, 3 → 2
+    # # map: 0 → 0, (1,2) → 1, 3 → 2
     if len(np.unique(y_true_classes)) == 4:
         class_mapping = {0: 0, 1: 1, 2: 1, 3: 2}
         y_true_classes = np.vectorize(class_mapping.get)(y_true_classes)
         y_pred_classes = np.vectorize(class_mapping.get)(y_pred_classes)
-
+    # print(f"🔍 y_true_classes unique values: {np.unique(y_true_classes)}")
+    # print(f"🔍 y_pred_classes unique values: {np.unique(y_pred_classes)}")
 
     # Calculate metrics
     accuracy = accuracy_score(y_true_classes, y_pred_classes)

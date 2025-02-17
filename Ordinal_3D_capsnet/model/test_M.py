@@ -12,6 +12,7 @@ from sklearn.metrics import confusion_matrix
 from torchmetrics import Dice
 from model.metrics import calculate_metrics
 from model.loss_M import total_loss
+import pandas as pd
 
 
 def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_classes, arguments, lam_attr, device):
@@ -113,7 +114,7 @@ def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_cl
     
     return all_test_loss, usual_metrics_mal, correct_att_within1 / len(data_loader.dataset), correct_att / len(data_loader.dataset)
 
-def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_classes, arguments, lam_attr, device, path_to_save_figs):
+def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_classes, arguments, lam_attr, device, path_to_save_figs, path_to_save_csvs):
     """
     Test model
     :param testmodel: model to be tested
@@ -138,7 +139,7 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_c
     all_true_mal = []
     all_pred_attr = []
     all_true_attr = []
-
+    all_ids = []
     with torch.no_grad():
         for x, y_mask, y_attributes, y_mal, sampleID in data_loader:
             x, y_attributes, y_mal = x.to(device, dtype=torch.float), \
@@ -162,6 +163,7 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_c
 
             all_pred_mal.append(pred_mal_ord)
             all_true_mal.append(y_mal.cpu().detach().numpy())
+            all_ids.append(sampleID)
 
             y_attributes[:, [0, 3, 4, 5, 6, 7]] *= 4
             y_attributes[:, 1] *= 3
@@ -173,14 +175,7 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_c
             pred_attr += 1
 
             all_pred_attr.append(pred_attr.cpu().detach().numpy())
-            all_true_attr.append(y_attributes.cpu().detach().numpy())
-    # iterate over attributes, relate to the corresponding attribute label names
-    # and print name and accuracy
-    for at in range(num_attributes):
-        print(f"Attribute {at}: {attr_label_names[at]}")
-        print(f"Accuracy within 1: {correct_att_within1[at] / len(data_loader.dataset)}")
-        print(f"Accuracy: {correct_att[at] / len(data_loader.dataset)}")
-            
+            all_true_attr.append(y_attributes.cpu().detach().numpy())         
 
     test_loss_total /= len(data_loader.dataset)
     test_loss_pred /= len(data_loader.dataset)
@@ -191,8 +186,53 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_c
     all_true_mal = np.concatenate(all_true_mal)
     all_pred_attr = np.concatenate(all_pred_attr)
     all_true_attr = np.concatenate(all_true_attr)
+    all_ids = np.concatenate(all_ids)
+    # Check if sizes match
+    num_samples = len(all_ids)
+
+    if (
+        len(all_true_mal) != num_samples or
+        len(all_pred_mal) != num_samples or
+        all_pred_attr.shape[0] != num_samples or
+        all_true_attr.shape[0] != num_samples
+    ):
+        print(f"Size mismatch detected!")
+        print(f"  - all_pred_mal: {all_pred_mal.shape}")
+        print(f"  - all_true_mal: {all_true_mal.shape}")
+        print(f"  - all_pred_attr: {all_pred_attr.shape}")
+        print(f"  - all_true_attr: {all_true_attr.shape}")
+        print(f"  - all_ids: {all_ids.shape}")
+    else:
+        print(f"All arrays have matching sizes: {num_samples}")
+    all_ids = np.squeeze(all_ids)  # Convert (276,1) → (276,)
+    all_true_mal = np.squeeze(all_true_mal)  # Convert (276,1) → (276,)
+    print(f"Shape of all_ids: {all_ids.shape}")
+    print(f"Shape of all_pred_mal: {all_pred_mal.shape}")
+    print(f"Shape of all_true_mal: {all_true_mal.shape}")
+    print(f"Shape of all_pred_attr: {all_pred_attr.shape}")  # This should be 2D (num_samples, num_attributes)
+    print(f"Shape of all_true_attr: {all_true_attr.shape}")  # This should be 2D (num_samples, num_attributes)
+
     # calculate metrics for ordinal malignancy prediction
     usual_metrics_mal, results_1, results_c_a, results_a_a = calculate_metrics(y_true=all_true_mal, y_pred=all_pred_mal)
+    print("usual metrics mal", usual_metrics_mal)
+    # calculate % of class 1
+    class_indet_percentage = np.sum(y_pred == 1) / len(y_pred)*100
+    print("Percentage indet (class 1):", class_indet_percentage)
+    # save to csv in path_to_save_csvs
+    df = pd.DataFrame({
+        "scan_id": all_ids,
+        "pred_mal": all_pred_mal,
+        "true_mal": all_true_mal
+    })
+    # Add attribute-wise columns
+    num_attributes = all_pred_attr.shape[1]  # Number of attributes
+
+    for at in range(num_attributes):
+        attr_name = attr_label_names[at]  # Get the attribute name dynamically
+        df[f"pred_{attr_name}"] = all_pred_attr[:, at]  # Predicted values
+        df[f"true_{attr_name}"] = all_true_attr[:, at]  # Ground truth values
+
+    df.to_csv(path_to_save_csvs+".csv", index=False)
 
     # accuracy for the attributes
     # a_labels: The valid discrete labels for each attribute:
@@ -207,13 +247,21 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_c
             if at == 2:
                 a_labels = [1, 2, 3, 4, 5, 6]
         attr_confusion_matrix = confusion_matrix(
-            np.rint(all_true_attr[:, at].cpu().detach().numpy()),
-            np.rint(all_pred_attr[:, at].cpu().detach().numpy()),
+            np.rint(all_true_attr[:, at]),
+            np.rint(all_pred_attr[:, at]),
             labels=a_labels)
         correct_att_within1[at] += sum(np.diagonal(attr_confusion_matrix, offset=0)) + \
                             sum(np.diagonal(attr_confusion_matrix, offset=1)) + \
                             sum(np.diagonal(attr_confusion_matrix, offset=-1))
         correct_att[at] += sum(np.diagonal(attr_confusion_matrix, offset=0))
+
+
+    # iterate over attributes, relate to the corresponding attribute label names
+    # and print name and accuracy
+    for at in range(num_attributes):
+        print(f"Attribute {at}: {attr_label_names[at]}")
+        print(f"Accuracy within 1: {correct_att_within1[at] / len(data_loader.dataset)}")
+        print(f"Accuracy: {correct_att[at] / len(data_loader.dataset)}")
 
     global_confusion_matrix = confusion_matrix(all_true_mal, all_pred_mal, labels=[0,1,2])
     # Create the plot
@@ -268,11 +316,11 @@ def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, a
 
     with torch.no_grad():
         for batch in data_loader:
-            x = batch["image"].to("cuda", dtype=torch.float)
-            # y_mask = batch["seg"].to("cuda", dtype=torch.float)
+            x = batch["image"].to(device, dtype=torch.float)
+            # y_mask = batch["seg"].to(device, dtype=torch.float)
             y_mal=batch["mal"]
             sampleID=batch["id"]
-            y_attributes = batch["attr"].to("cuda", dtype=torch.float)
+            y_attributes = batch["attr"].to(device, dtype=torch.float)
             all_id_patient.extend(batch["id"])
             all_segment_path.extend(batch["seg_path"])
             pred_mal, pred_attr = testmodel(x)
@@ -327,4 +375,4 @@ def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, a
     # Save the plot
     plt.savefig(path_to_save_figs)
 
-    return test_loss_pred, usual_metrics_mal, results_1, results_c_a, results_a_a
+    return all_test_loss, usual_metrics_mal, results_1, results_c_a, results_a_a

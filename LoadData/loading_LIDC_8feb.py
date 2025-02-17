@@ -4,16 +4,15 @@ Load LIDC-IDRI data in Monai for training CapsNet in 3D with ordinal labels
 
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
-# import pylidc as pl # for compatibility issues
+# import matplotlib.pyplot as plt
+# import pylidc as pl
 from sklearn.model_selection import train_test_split, StratifiedKFold
 import h5py
-from PIL import Image
-from tqdm import trange
 import os
+# from scipy.ndimage import zoom
 import torch
-from scipy.ndimage import zoom
 import gc
+from torch.utils.data import Dataset, DataLoader
 
 def train_test_val_split_data():
     # dataframes to store data
@@ -89,8 +88,6 @@ def train_test_val_split_data():
                     entire_mask = np.zeros_like(vol)
                     entire_mask[bbox] = mask
 
-
-
                 # Compute means and standard deviations for each attribute
                 means_stds = {f"mean_{key}": np.mean(values) for key, values in attributes.items()}
                 means_stds.update({f"std_{key}": np.std(values) for key, values in attributes.items()})
@@ -154,79 +151,169 @@ def scale_intensity_range(image, a_min, a_max, b_min, b_max, clip=True):
         image = np.clip(image, b_min, b_max)
     return image
 
-def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_size=2):
+def compute_bounding_box(mask, margin=0):
+    """
+    Compute the bounding box around the segmentation mask with an optional margin.
+
+    Parameters:
+    - mask (np.ndarray): 3D binary mask.
+    - margin (int): Extra space to add to the bounding box.
+
+    Returns:
+    - min_coords (np.ndarray): Minimum bounding box coordinates.
+    - max_coords (np.ndarray): Maximum bounding box coordinates.
+    """
+    mask_coords = np.array(np.where(mask > 0))  # Get coordinates of the mask
+    min_coords = mask_coords.min(axis=1) - margin  # Expand the box
+    max_coords = mask_coords.max(axis=1) + 1 + margin  # Include max voxel
+
+    # Ensure bounds stay within image limits
+    min_coords = np.maximum(min_coords, 0)
+    max_coords = np.minimum(max_coords, np.array(mask.shape))
+
+    return min_coords, max_coords
+
+def compute_cube_size(mask, margin_too_big_size=0):
+    """
+    Computes the full bounding box dimensions of a 3D mask and ensures the cube includes the full nodule
+    by adding the margin_too_big_size.
+
+    Parameters:
+    - mask (np.ndarray): 3D binary mask.
+    - margin_too_big_size (int): Margin to expand the bounding box.
+
+    Returns:
+    - cube_size (np.ndarray): Bounding box size along (Z, Y, X).
+    - min_coords (np.ndarray): Minimum coordinates of the bounding box.
+    - max_coords (np.ndarray): Maximum coordinates of the bounding box.
+    """
+    mask_coords = np.array(mask.nonzero())  # Get all nonzero voxel coordinates
+
+    if mask_coords.shape[1] == 0:  # If the mask is empty
+        raise ValueError("The mask is empty. Cannot compute bounding box size.")
+
+    # Compute bounding box min/max
+    min_coords = mask_coords.min(axis=1) - margin_too_big_size
+    max_coords = mask_coords.max(axis=1) + 1 + margin_too_big_size  # +1 to include the last voxel
+
+    # Ensure bounds stay within image limits
+    min_coords = np.maximum(min_coords, 0)
+    max_coords = np.minimum(max_coords, np.array(mask.shape))
+
+    # Compute final cube size
+    cube_size = max_coords - min_coords
+
+    return cube_size
+
+def crop_to_nodule(image, mask, centroid, cropout_cube_size=32, margin_too_big_size=0):
     """
     Crops a cube around the nodule from the given image and mask.
 
     Parameters:
     - image (np.ndarray): 3D volume of the scan.
     - mask (np.ndarray): 3D binary mask of the nodule.
+    - centroid (tuple/list/np.ndarray): Center of the nodule.
     - cropout_cube_size (int): Size of the cubic crop. Default is 48.
-    - margin_too_big_size (int): Margin to add to the bounding box when the nodule is too large. Default is 2.
+    - margin_too_big_size (int): Margin to add to the bounding box when the nodule is too large.
 
     Returns:
     - new_img (np.ndarray): Cropped image volume.
     - new_mask (np.ndarray): Cropped binary mask.
     """
-    cropout_cube_size_half = cropout_cube_size / 2
+    cropout_cube_size_half = cropout_cube_size // 2
 
-    # Calculate centroid from the mask
+    # Ensure mask is not empty
     if np.sum(mask) == 0:
-        raise ValueError("The mask is empty.")
+        raise ValueError("The mask is empty. Cannot calculate centroid for an empty mask.")
 
-    # Compute nodule mask size
-    nodule_mask_dims = np.array(mask.nonzero()).ptp(axis=1) + 1  # Dimensions of the nodule's mask
-    # ptp (peak-to-peak) calculates the range (max - min) along each dimension (x, y, z), representing the size of the nodule in each dimension.
-    # Check if the crop size is large enough
+    # Compute the size of the cube including the whole mask (not only the nodule!)
+    nodule_mask_dims = compute_cube_size(mask)
+
     if np.any(nodule_mask_dims > cropout_cube_size):
-        mask_coords = np.array(np.where(mask > 0))  # Coordinates of non-zero elements
-        min_coords = mask_coords.min(axis=1) - margin_too_big_size  # Minimum coordinates along each dimension
-        max_coords = mask_coords.max(axis=1) + 1 + margin_too_big_size # Maximum coordinates along each dimension, +1 to include en index
+        # **Nodule is too large in at least one dimension → Apply selective zoom**
+        print(f"The nodule is too large for the crop size. Mask volume size: {nodule_mask_dims}")
 
-        # Ensure the bounding box stays within image limits
-        min_coords = np.maximum(min_coords, 0)  # Clip to ensure >= 0
-        max_coords = np.minimum(max_coords, np.array(image.shape))  # Clip to ensure <= image.shape
+        min_coords, max_coords = compute_bounding_box(mask, margin_too_big_size)
 
+        # **Step 1: Crop a `cropout_cube_size` region normally in valid dimensions**
+        cropout_border = np.zeros((3, 2), dtype=int)
 
-        # Crop the image and mask to the bounding box
-        cropped_img = image[min_coords[0]:max_coords[0], min_coords[1]:max_coords[1], min_coords[2]:max_coords[2]]
-        cropped_mask = mask[min_coords[0]:max_coords[0], min_coords[1]:max_coords[1], min_coords[2]:max_coords[2]]
+        for d in range(3):
+            if nodule_mask_dims[d] > cropout_cube_size:
+                # If dimension is too large, take full bounding box
+                cropout_border[d, 0] = min_coords[d]
+                cropout_border[d, 1] = max_coords[d]
+            else:
+                # Crop a fixed `cropout_cube_size` around the centroid
+                lower_bound = int(centroid[d] - cropout_cube_size_half)
+                upper_bound = int(centroid[d] + cropout_cube_size_half)
 
-        # Calculate the scaling factors to resize to the target size
-        crop_shape = cropped_img.shape
-        zoom_factors = (
-            cropout_cube_size / crop_shape[0],
-            cropout_cube_size / crop_shape[1],
-            cropout_cube_size / crop_shape[2],
-        )
-        print("zoom_factors", zoom_factors)
-        # Resize the cropped image and mask
+                # Ensure crop stays within image bounds
+                if lower_bound < 0:
+                    cropout_border[d, 0] = 0
+                    cropout_border[d, 1] = cropout_cube_size
+                elif upper_bound > image.shape[d]:
+                    cropout_border[d, 1] = image.shape[d]
+                    cropout_border[d, 0] = image.shape[d] - cropout_cube_size
+                else:
+                    cropout_border[d, 0] = lower_bound
+                    cropout_border[d, 1] = upper_bound
+
+        # **Step 2: Crop the image and mask**
+        cropped_img = image[cropout_border[0, 0]:cropout_border[0, 1],
+                            cropout_border[1, 0]:cropout_border[1, 1],
+                            cropout_border[2, 0]:cropout_border[2, 1]]
+
+        cropped_mask = mask[cropout_border[0, 0]:cropout_border[0, 1],
+                            cropout_border[1, 0]:cropout_border[1, 1],
+                            cropout_border[2, 0]:cropout_border[2, 1]]
+
+        # **Step 3: Resize only dimensions that exceed cropout_cube_size**
+        crop_shape = np.array(cropped_img.shape)
+        zoom_factors = np.ones(3)  # Default: no zoom in any axis
+        for d in range(3):
+            if crop_shape[d] > cropout_cube_size:
+                zoom_factors[d] = cropout_cube_size / crop_shape[d]  # Scale down only this axis
+
+        print(f"Selective zoom factors: {zoom_factors}")
+
+        # **Resize image and mask**
         new_img = zoom(cropped_img, zoom_factors, order=3)  # Cubic interpolation for image
         new_mask = zoom(cropped_mask, zoom_factors, order=0)  # Nearest-neighbor interpolation for mask
-    else:
-        # Define cropout borders
-        cropout_border = np.array(
-            [[0, image.shape[0]], [0, image.shape[1]], [0, image.shape[2]]]
-        )
-        for d in range(3):
-            if int(centroid[d] - cropout_cube_size_half) < 0 or int(
-                    centroid[d] + cropout_cube_size_half) > image.shape[d]:
-                # check in case it is out of the limits of the image
-                if int(centroid[d] - cropout_cube_size_half) < 0:
-                    cropout_border[d, 1] = cropout_cube_size
-                else:
-                    cropout_border[d, 0] = image.shape[d] - cropout_cube_size
-            else:
-                cropout_border[d, 0] = int(centroid[d] - cropout_cube_size_half)
-                cropout_border[d, 1] = int(centroid[d] + cropout_cube_size_half)
 
-        # Crop out the volume and mask
+    else:
+        # Define cropout borders using centroid
+        cropout_border = np.zeros((3, 2), dtype=int)
+
+        for d in range(3):
+            lower_bound = int(centroid[d] - cropout_cube_size_half)
+            upper_bound = int(centroid[d] + cropout_cube_size_half)
+
+            # Ensure crop stays within image bounds
+            if lower_bound < 0:
+                cropout_border[d, 0] = 0
+                cropout_border[d, 1] = cropout_cube_size
+            elif upper_bound > image.shape[d]:
+                cropout_border[d, 1] = image.shape[d]
+                cropout_border[d, 0] = image.shape[d] - cropout_cube_size
+            else:
+                cropout_border[d, 0] = lower_bound
+                cropout_border[d, 1] = upper_bound
+        # Crop the image and mask
         new_img = image[cropout_border[0, 0]:cropout_border[0, 1],
                         cropout_border[1, 0]:cropout_border[1, 1],
                         cropout_border[2, 0]:cropout_border[2, 1]]
+
         new_mask = mask[cropout_border[0, 0]:cropout_border[0, 1],
                         cropout_border[1, 0]:cropout_border[1, 1],
                         cropout_border[2, 0]:cropout_border[2, 1]]
+
+
+    # Ensure the cropped mask is not empty
+    if new_mask.sum() == 0:
+        raise ValueError("The mask is empty. Check!")
+    # check output sizes are cropout_cube_size, cropout_cube_size, cropout_cube_size
+    assert new_img.shape == (cropout_cube_size, cropout_cube_size, cropout_cube_size), f"Image shape is {new_img.shape}"
 
     return new_img, new_mask
 
@@ -447,68 +534,81 @@ def normalize_attribute_labels(labels):
     ### Index 25: Mean malignancy rating (np.mean(nod_mal)).
     ### Index 26: Standard deviation of malignancy ratings (np.std(nod_mal)).
 
+class HDF5Dataset(Dataset):
+    def __init__(self, filepath, normalize_labels_func):
+        self.filepath = filepath
+        self.normalize_labels_func = normalize_labels_func
+
+        # Open HDF5 file only to extract metadata
+        with h5py.File(filepath, "r") as h5f:
+            self.length = h5f["img"].shape[0]  # Get total samples
+            self.attr_label_names = [name.decode("utf-8") for name in h5f.attrs["label_names"]]  # Keep attr_label_names in original handling
+
+    def __len__(self):
+        return self.length
+
+    def __getitem__(self, idx):
+        # Open HDF5 file only when accessing a sample (efficient access)
+        with h5py.File(self.filepath, "r") as h5f:
+            img = np.array(h5f["img"][idx], copy=False)
+            mask = np.array(h5f["mask"][idx], copy=False)
+            attr_labels = np.array(h5f["label"][idx], copy=False)
+            mal_label = np.array(h5f["ordinal_malignancy"][idx], copy=False)
+            id_list = np.array(h5f["id"][idx], copy=False)
+
+        # Ensure img_data has a channel dimension
+        if len(img.shape) == 3:  # If img is [D, H, W]
+            img = np.expand_dims(img, axis=0)  # Convert to [1, D, H, W]
+        if len(mask.shape) == 3:  # If mask is [D, H, W]
+            mask = np.expand_dims(mask, axis=0)  # Convert to [1, D, H, W]
+
+        return (
+            torch.tensor(img, dtype=torch.float32),
+            torch.tensor(mask, dtype=torch.float32),
+            torch.tensor(self.normalize_labels_func(attr_labels), dtype=torch.float32),
+            torch.tensor(mal_label, dtype=torch.float32),
+            id_list
+        )
+
+# Function to load HDF5 Data Efficiently (with original attr_label_names handling)
 def load_h5_data(filepath, normalize_labels_func):
     """
-    Load and process HDF5 data from a given filepath.
+    Load metadata from HDF5 without loading all data into memory.
 
     Args:
     - filepath (str): Path to the HDF5 file.
     - normalize_labels_func (callable): Function to normalize attribute labels.
 
     Returns:
-    - list: Processed dataset ready for DataLoader.
+    - HDF5Dataset instance and attr_label_names (handled exactly as in original code).
     """
-    with h5py.File(filepath, "r") as h5f:
-        img_data = np.array(h5f['img'])
-        mask_data = np.array(h5f['mask'])
-        attr_labels = np.array(h5f['label'])
-        mal_labels = np.array(h5f['ordinal_malignancy']).squeeze()
-        ids = np.array(h5f['id']).squeeze() # to get instead of [id] just id
-        attr_label_names = [name.decode("utf-8") for name in h5f.attrs["label_names"]]
+    dataset = HDF5Dataset(filepath, normalize_labels_func)
+    return dataset, dataset.attr_label_names
 
-    # Ensure img_data has a channel dimension
-    if len(img_data.shape) == 4:  # If img_data is [N, D, H, W]
-        img_data = np.expand_dims(img_data, axis=1)  # Add channel dimension to make it [N, 1, D, H, W]
-    # Ensure mask_data has a channel dimension
-    if len(mask_data.shape) == 4:  # If mask_data is [N, D, H, W]
-        mask_data = np.expand_dims(mask_data, axis=1)  # Add channel dimension to make it [N, 1, D, H, W]
-    
-    # Process data into a list of tuples
-    dataset = [
-        (img_data[i], mask_data[i], normalize_labels_func(attr_labels[i]), mal_labels[i], ids[i])
-        for i in range(img_data.shape[0])
-    ]
-    return dataset, attr_label_names
+# Load LIDC-IDRI Datasets
+def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber, margin_too_big_size, number_ord_classes, rank=None, num_replicas=1):
+    # Check if H5 files exist
+    train_path = f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5"
+    val_path = f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5"
+    test_path = f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5"
 
-def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber, margin_too_big_size, number_ord_classes):
-    # first check if h5 files exist
-    if not (os.path.isfile(f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5") 
-        and os.path.isfile(f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5") and os.path.isfile(f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5")):
-        # print paths to files that could not find
-        print("Files not found:")
-        print(f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5")
-        print(f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5")
-        print(f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5")
-        # generate the dataset
+    if not (os.path.isfile(train_path) and os.path.isfile(val_path) and os.path.isfile(test_path)):
         print("Generating dataset...")
         generate_dataset_train_test_val(path_to_save_files, splitnumber, resize_shape, margin_too_big_size, number_ord_classes)
         print("Dataset generated.")
-    # Load datasets
-    train_dataset, attr_label_names = load_h5_data(
-        filepath=f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5",
-        normalize_labels_func=normalize_attribute_labels
-    )
-    val_dataset, _ = load_h5_data(
-        filepath=f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5",
-        normalize_labels_func=normalize_attribute_labels
-    )
-    test_dataset, _ = load_h5_data(
-        filepath=f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5",
-        normalize_labels_func=normalize_attribute_labels
-    )
+
+    # Load datasets and extract attr_label_names from train set (original code logic)
+    train_dataset, attr_label_names = load_h5_data(train_path, normalize_attribute_labels)
+    val_dataset, _ = load_h5_data(val_path, normalize_attribute_labels)
+    test_dataset, _ = load_h5_data(test_path, normalize_attribute_labels)
+
+    # train_sampler = DistributedSampler(train_dataset)#, num_replicas=num_replicas, rank=rank)
+    # val_sampler = DistributedSampler(val_dataset)#, num_replicas=num_replicas, rank=rank)
+    # test_sampler = DistributedSampler(test_dataset)#, num_replicas=num_replicas, rank=rank)
+
     # Create DataLoaders
-    train_loader = torch.utils.data.DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
-    val_loader = torch.utils.data.DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
-    test_loader = torch.utils.data.DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
+    train_loader = DataLoader(train_dataset, batch_size=batch_size//num_replicas, shuffle=True, pin_memory=True, num_workers=1)#, prefetch_factor=1, sampler=train_sampler)
+    val_loader = DataLoader(val_dataset, batch_size=batch_size//num_replicas, shuffle=False, pin_memory=True, num_workers=1)#, prefetch_factor=1, sampler=val_sampler)
+    test_loader = DataLoader(test_dataset, batch_size=batch_size//num_replicas, shuffle=False, pin_memory=True, num_workers=1)#, prefetch_factor=1, sampler=test_sample)
 
     return train_loader, val_loader, test_loader, attr_label_names

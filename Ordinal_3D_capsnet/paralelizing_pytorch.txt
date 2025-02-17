@@ -1,3 +1,10 @@
 nohup torchrun --nproc_per_node=2 --nnodes=1 main_M.py > train_Run9feb25_lam_attr0_softmax_fn_CEloss_128Arch_3classes.out 2>&1 &
 nohup CUDA_VISIBLE_DEVICES=0,1,2,3 torchrun --nproc_per_node=4 --nnodes=1 main_M.py > train_Run10feb25_lam_attr0_softmax_fn_CEloss_64Arch1Rout_3classes.out 2>&1 &
 torchrun --nproc_per_node=8 --nnodes=1 main_M.py > train_Run10feb25_lam_attr0_softmax_fn_CEloss_64Arch1RoutLR000001_3classes.out 2>&1
+nohup python main_M.py > train_pruebaaa.out &
+
+Run 2 process, 4 gpus each
+
+nohup torchrun --nproc_per_node=8 --nnodes=1 main_original.py > OutRun12febB128_32Arch2RoutCyclicLR_AdamW_BinomialCEeta08_lambdaAttr3.out 2>&1 &
+
+To run umap: CUDA_VISIBLE_DEVICES=0 torchrun --nnodes=1 --nproc_per_node=1 --rdzv_backend=c10d --master_port=29501 featureMaps.py

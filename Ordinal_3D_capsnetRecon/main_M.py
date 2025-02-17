@@ -10,19 +10,54 @@ import torch
 import datetime
 import numpy as np
 from model.models_M import SimplerThreeDCapsNet
-from model.loading_lidc import load_lidc
 from model.train_M import train_model
-from model.test_M import val_lidc, test_lidc
+from model.test_M import val_lidc, test_lidc, test_lungAmbition
 import pandas as pd
 from sklearn.utils import class_weight
 import logging
 from model.plots import plot_training_metrics
+sys.path.append('/gpfs/projects/computacion/cobom/data/ZZ_miriam/ProtoCapsExtension/LoadData')
+from loading_LIDC_8feb import load_lidc
 # for paralelization
 import torch.optim as optim
 import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel as DDP
-
+import matplotlib.pyplot as plt
+import psutil
 torch.cuda.empty_cache()
+
+# def monitor_system():
+#     """Monitor GPU memory, RAM usage, and CPU usage."""
+#     print("\n  **System Monitoring**  ")
+
+#     # Check RAM usage
+#     ram = psutil.virtual_memory()
+#     print(f"RAM Total: {ram.total / 1024**3:.2f} GB")
+#     print(f"RAM Used: {ram.used / 1024**3:.2f} GB")
+#     print(f"RAM Available: {ram.available / 1024**3:.2f} GB")
+#     print(f"RAM Usage: {ram.percent}%")
+
+#     # Check CPU usage
+#     print(f"CPU Usage: {psutil.cpu_percent()}%")
+
+#     # Check GPU information if CUDA is available
+#     if torch.cuda.is_available():
+#         num_gpus = torch.cuda.device_count()
+#         print(f"\n Number of GPUs: {num_gpus}")
+
+#         for i in range(num_gpus):
+#             total_memory = torch.cuda.get_device_properties(i).total_memory / 1024**2  # Convert to MB
+#             allocated_memory = torch.cuda.memory_allocated(i) / 1024**2  # MB
+#             reserved_memory = torch.cuda.memory_reserved(i) / 1024**2  # MB
+#             available_memory = total_memory - allocated_memory  # MB
+
+#             print(f"\n🔹 GPU {i}: {torch.cuda.get_device_name(i)}")
+#             print(f"   🔸 Total Memory: {total_memory:.2f} MB")
+#             print(f"   🔸 Memory Allocated: {allocated_memory:.2f} MB")
+#             print(f"   🔸 Memory Reserved: {reserved_memory:.2f} MB")
+#             print(f"   🔸 Memory Free: {available_memory:.2f} MB")
+#     else:
+#         print("No GPU available!")
 
 if __name__ == "__main__":
     import argparse
@@ -41,7 +76,7 @@ if __name__ == "__main__":
     else:
         raise FileNotFoundError(f"Config file not found at {args.config}")
 
-    if (not config_args.train and not config_args.test) or (config_args.train and config_args.test):
+    if (not config_args.train and not config_args.test):
         raise TypeError(
             "Please specify, whether you want to run the training or testing code by setting the parameter --train=True or --test=True")
     
@@ -51,6 +86,7 @@ if __name__ == "__main__":
         f"{config_args.path_to_save_outputs}/Model",
         f"{config_args.path_to_save_outputs}/Results",
         f"{config_args.path_to_save_outputs}/Figures",
+        f"{config_args.path_to_save_outputs}/Test",
         config_args.path_to_save_dataset,
     ]:
         os.makedirs(path, exist_ok=True)
@@ -63,6 +99,7 @@ if __name__ == "__main__":
         print("Running in training mode...")
     elif getattr(config_args, "test", True):
         print("Running in testing mode...")
+    # monitor_system()
     
     train_loader, val_loader, test_loader, attr_label_names = load_lidc(batch_size=config_args.batch_size,
                                                       resize_shape=config_args.crop_size,
@@ -85,47 +122,52 @@ if __name__ == "__main__":
     attr_label_names_privileged_info = ['subtlety', 'internalStructure', 'calcification', 'sphericity', 'margin', 'lobulation', 'spiculation', 'texture']
     print("All attributes in dataset: " + str(attr_label_names))
     print("Attributes used in privileged information: " + str(attr_label_names_privileged_info))
+    # monitor_system()
+    
+    if config_args.train:
+        dist.init_process_group(backend='nccl')
+        # Set up device
+        rank = dist.get_rank()
+        torch.cuda.set_device(rank)
+        device = torch.device(f"cuda:{rank}")
 
+        seed = 1
+        torch.manual_seed(seed)
+        torch.cuda.manual_seed(seed)
+        np.random.seed(seed)
+        logging.basicConfig(stream=sys.stdout, level=logging.INFO)
 
-    # get gpu
-    # str_cuda=config_args.gpu_device
-    # device = torch.device(str_cuda if torch.cuda.is_available() else "cpu")
-    # paralelization
-    # Initialize process group
-    dist.init_process_group(backend='nccl')
-
-    # Set up device
-    rank = dist.get_rank()
-    torch.cuda.set_device(rank)
-    device = torch.device(f"cuda:{rank}")
-
-    seed = 1
-    torch.manual_seed(seed)
-    torch.cuda.manual_seed(seed)
-    np.random.seed(seed)
-    logging.basicConfig(stream=sys.stdout, level=logging.INFO)
-
-    resize_shape=(config_args.crop_size, config_args.crop_size, config_args.crop_size)
-    all_epochs_metrics = pd.DataFrame(columns=['epoch', 'train_loss', 'train_acc', 'train_bal_acc', 'train_mae', 'train_uoc_index', 'train_QWK', 'train_correct_att_within1_norm', 'train_correct_att_norm', 'val_loss', 'val_acc', 'val_bal_acc', 'val_mae', 'val_uoc_index', 'val_QWK', 'val_correct_att_within1_norm', 'val_correct_att_norm'])
-    if config_args.train: ### revise this!!!
-        model = SimplerThreeDCapsNet(input_size=[1, *resize_shape], numcaps=numattributes, routings=config_args.routings,
-                             out_dim_caps=config_args.out_dim_caps, activation_fn="sigmoid", num_ord_classes=config_args.number_ord_classes,
+        resize_shape=(config_args.crop_size, config_args.crop_size, config_args.crop_size)
+        all_epochs_metrics = pd.DataFrame(columns=['epoch', 'train_loss', 'train_acc', 'train_bal_acc', 'train_mae', 'train_uoc_index', 'train_QWK', 'train_correct_att_within1_norm', 'train_correct_att_norm', 'val_loss', 'val_acc', 'val_bal_acc', 'val_mae', 'val_uoc_index', 'val_QWK', 'val_correct_att_within1_norm', 'val_correct_att_norm'])
+        model = SimplerThreeDCapsNet(input_size=[1, *resize_shape], numcaps=8, routings=config_args.routings,
+                             out_dim_caps=config_args.out_dim_caps, activation_fn="softmax", num_ord_classes=config_args.number_ord_classes,
                              device=device)
         model.to(device)
         model = DDP(model, device_ids=[rank])
         print(model)
+        # monitor_system()
 
         optimizer = torch.optim.AdamW(model.parameters(), lr=config_args.lr, weight_decay=0.01, amsgrad=True)
-        scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            optimizer, mode='min', factor=0.1, patience=4, verbose=False
+        # scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        #     optimizer, mode='min', factor=0.5, patience=5)
+        scheduler = torch.optim.lr_scheduler.CyclicLR(optimizer,
+            base_lr=1e-5,    # Minimum LR
+            max_lr=1e-3,     # Maximum LR
+            step_size_up=2000,  # Number of iterations to increase LR
+            mode='triangular2',  # Scale function: triangular2 reduces amplitude by half each cycle
+            cycle_momentum=False # Disable momentum updates (not needed for Adam)
         )
 
         print("Training samples: " + str(len(train_loader.dataset)))
         print("Val samples: " + str(len(val_loader.dataset)))
         print("Test samples: " + str(len(test_loader.dataset)))
-        sample_ids = [data[-1] for data in train_loader.dataset]  # Extract sampleID directly from the dataset
+        sample_ids = np.array([data[-1].item() if torch.is_tensor(data[-1]) else data[-1] for data in train_loader.dataset]).flatten()  # Extract sampleID directly from the dataset
+        print(f"sample_ids shape: {np.shape(sample_ids)}")
         num_samples = int(config_args.shareAttrLabels * len(sample_ids))  # Number of samples to include
-        train_samples_with_attrLabels_Loss = torch.tensor(np.random.choice(sample_ids, num_samples, replace=False))
+        print("num_samples", num_samples)
+        sys.stdout.flush()
+        train_samples_with_attrLabels_Loss = torch.tensor(np.random.choice(sample_ids, num_samples, replace=False), dtype=torch.long)
+        print(train_samples_with_attrLabels_Loss)
         ### not all training samples are assumed to have attribute labels. 
         ### By controlling config_args.shareAttrLabels, you can simulate scenarios where
         ### only a subset of the dataset has attribute labels, mimicking a semi-supervised learning setup
@@ -135,7 +177,7 @@ if __name__ == "__main__":
         best_epoch_val_bal_acc = 0
         datestr = str(datetime.datetime.now())
         print("This run has datestr " + datestr)
-        patience = 10
+        patience = 20 # change to retrain 16 feb 2024
         early_stop = False
         epochs_no_improve = 0
         ## consider defining class weights to acount for class imbalance!!!
@@ -150,6 +192,7 @@ if __name__ == "__main__":
             torch.from_numpy(class_weights).float().to(device)
         )  # Transform to Tensor
         print("Training")
+        lrs = []
         for epoch in range(config_args.epochs):
             print("Epoch " + str(epoch) + ' ' + '-' * 70)
             model, all_train_loss, usual_metrics_mal, correct_att_within1_norm, correct_att_norm = train_model( ### here Id return epoch metrics
@@ -163,7 +206,6 @@ if __name__ == "__main__":
             print("Training Attributes within 1: " + str(correct_att_within1_norm))
             print("Training Attributes: " + str(correct_att_norm))
 
-            ### seguir aqui!
             print("Validation")
             val_loss_all, val_usual_metrics_mal, val_correct_att_within1_norm, val_correct_att_norm = val_lidc(testmodel=model, 
                                              data_loader=val_loader, attr_label_names = attr_label_names, 
@@ -171,7 +213,9 @@ if __name__ == "__main__":
                                              lam_attr=config_args.lam_attr, device=device)
             print('Val total loss = %.3f, val pred loss = %.3f, val attribute loss = %.3f' % (
                 val_loss_all['total'], val_loss_all['pred'], val_loss_all['attr']))
-            scheduler.step(val_loss_all['total'])
+            # scheduler.step(val_loss_all['total'])
+            scheduler.step()
+            lrs.append(scheduler.get_last_lr()[0])
 
             print(f"Learning Rate: {optimizer.param_groups[0]['lr']}")
             val_bal_acc = val_usual_metrics_mal['balanced_accuracy']
@@ -179,6 +223,7 @@ if __name__ == "__main__":
             print(f"Validation Mean Absolute Error {val_usual_metrics_mal['mae']:.3f}, UOC Index {val_usual_metrics_mal['uoc_index']:.3f}, QWK {val_usual_metrics_mal['qwk']:.3f}")
             print("Validation Attributes within 1: " + str(val_correct_att_within1_norm))
             print("Validation Attributes: " + str(val_correct_att_norm))
+            # monitor_system()
             if val_bal_acc > best_val_bal_acc:
                 best_val_bal_acc = val_bal_acc
                 epochs_no_improve = 0
@@ -213,19 +258,55 @@ if __name__ == "__main__":
         all_epochs_metrics = all_epochs_metrics.apply(lambda col: col.apply(lambda x: x.detach().cpu().numpy() if hasattr(x, 'detach') else x)) # convert to numpy if there are pytorch tensors
         all_epochs_metrics.to_csv(config_args.path_to_save_outputs + "/Results/" + "training_val_metrics_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".csv", index=False)
         plot_training_metrics(all_epochs_metrics, path_to_save_figs, names_attributes=attr_label_names_privileged_info)
+        plt.plot(lrs)
+        plt.xlabel("Iterations")
+        plt.ylabel("Learning Rate")
+        plt.title("Cyclic Learning Rate Progression")
+        plt.savefig(config_args.path_to_save_outputs + "/Figures/" + "cyclic_lr_progression_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".png")
+        plt.close()
+
+        if config_args.test: ### update in the future!
+            # str_cuda=config_args.gpu_device
+            # device = torch.device(str_cuda if torch.cuda.is_available() else "cpu")
+            if config_args.model_name == None:
+                raise TypeError("Please specify the path to model by setting the parameter --model_name=\"name_model\"")
+            # path_model = config_args.path_to_save_outputs + "/Model/" + config_args.model_name + ".pt"
+            # model = torch.load(path_model)
+            path_to_save_figs = config_args.path_to_save_outputs + "/Test/" + "ConfMatrix_TestLIDC_" + config_args.model_name
+            path_to_save_csvs = config_args.path_to_save_outputs + "/Test/" + "TestResultsLIDC_" + config_args.model_name
+            test_loss_all, test_usual_metrics_mal, test_correct_att_within1_norm, test_correct_att_norm, results_1, results_c_a, results_a_a = test_lidc(testmodel=model, 
+                                                data_loader=test_loader, attr_label_names = attr_label_names, 
+                                                arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
+                                                lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs)
+            # print test_usual_metrics_mal
+            print('Test total loss = %.3f, test pred loss = %.3f, test attribute loss = %.3f' % (
+                test_loss_all['total'], test_loss_all['pred'], test_loss_all['attr']))
+            print(f"Test Accuracy {test_usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {test_usual_metrics_mal['balanced_accuracy']:.3f}")
+            print(f"Test Mean Absolute Error {test_usual_metrics_mal['mae']:.3f}, UOC Index {test_usual_metrics_mal['uoc_index']:.3f}, QWK {test_usual_metrics_mal['qwk']:.3f}")
+            print("Test Attributes within 1: " + str(test_correct_att_within1_norm))
+            print("Test Attributes: " + str(test_correct_att_norm))
         # Clean up
         dist.destroy_process_group()
     
-    if config_args.test: ### seguir aqui!
-        if config_args.model_path == None:
-            raise TypeError("Please specify the path to model by setting the parameter --model_path=\"path_to_model\"")
-        if config_args.epoch == None:
-            raise TypeError("Please specify the epoch of chosen model by setting the parameter --epoch=[int]")
-        path = config_args.model_path
-        model = torch.load(path)
+    if config_args.test_ext:
+        str_cuda=config_args.gpu_device
+        device = torch.device(str_cuda if torch.cuda.is_available() else "cpu")
+        ### LOAD test data from lungAmbition!
+        if config_args.model_name == None:
+            raise TypeError("Please specify the path to model by setting the parameter --model_name=\"name_model\"")
+        path_model = config_args.path_to_save_outputs + "/Model/" + config_args.model_name + ".pt"
+        model = torch.load(path_model)
+        path_to_save_figs = config_args.path_to_save_outputs + "/Test/" + "ConfMatrix_TestLungAmbition_" + config_args.model_name
+        test_loss_all, test_usual_metrics_mal, test_correct_att_within1_norm, test_correct_att_norm = test_lungAmbition(testmodel=model, 
+                                             data_loader=test_loader, attr_label_names = attr_label_names, 
+                                             arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
+                                             lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs)
+        # print test_usual_metrics_mal
+        print('Test total loss = %.3f, test pred loss = %.3f, test attribute loss = %.3f' % (
+            test_loss_all['total'], test_loss_all['pred'], test_loss_all['attr']))
+        print(f"Test Accuracy {test_usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {test_usual_metrics_mal['balanced_accuracy']:.3f}")
+        print(f"Test Mean Absolute Error {test_usual_metrics_mal['mae']:.3f}, UOC Index {test_usual_metrics_mal['uoc_index']:.3f}, QWK {test_usual_metrics_mal['qwk']:.3f}")
+        print("Test Attributes within 1: " + str(test_correct_att_within1_norm))
+        print("Test Attributes: " + str(test_correct_att_norm))
 
-        path_to_save_conf_matrix = config_args.path_to_save_outputs + "/Results" + "conf_matrix_test_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".png"
-        _, test_acc, te_attr_acc = test_lidc(testmodel=model, data_loader=test_loader, arguments=config_args, path_to_save_figs=path_to_save_conf_matrix)
-        print('test acc = %.4f (within 1 score)' % test_acc)
-        print("attr test acc = " + str(te_attr_acc))
 sys.stdout.close()

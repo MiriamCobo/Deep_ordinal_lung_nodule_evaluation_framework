@@ -39,16 +39,15 @@ def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class
     train_loss_total = 0
     train_loss_pred = 0
     train_loss_attr = 0
+
     for i, (x, y_mask, y_attributes, y_mal, sampleID) in enumerate(data_loader):
         gc.collect()
         torch.cuda.empty_cache()
-        # get the right attributes to pass to the model
 
         x, y_attributes, y_mal = x.to(device, dtype=torch.float), \
             y_attributes.to(device, dtype=torch.float), y_mal.to(device, dtype=torch.int64)
         # y_mask.to(device, dtype=torch.float), \
 
-        optim.zero_grad()
         pred_mal, pred_attr = trainmodel(x)
         pred_mal_ord = np.argmax(pred_mal.cpu().detach().numpy(), axis=1)
         # pred_mal = torch.squeeze(pred_mal)
@@ -63,12 +62,15 @@ def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class
 
         loss.backward()
         optim.step()
+        optim.zero_grad()
         train_loss_total += loss.item()* x.size(0)
         train_loss_pred += L_pred.item()* x.size(0)
         train_loss_attr += L_attr.item()* x.size(0)
         
         all_pred_mal.append(pred_mal_ord)
         all_true_mal.append(y_mal.cpu().detach().numpy())
+        # print("all_pred_mal", all_pred_mal)
+        # print("all_true_mal", all_true_mal)
         # Each attribute's values are rescaled and shifted (+1)
         # this can be improved!!!
         y_attributes[:, [0, 3, 4, 5, 6, 7]] *= 4
