@@ -25,6 +25,7 @@ import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel as DDP
 import matplotlib.pyplot as plt
 import psutil
+import ast
 torch.cuda.empty_cache()
 
 if __name__ == "__main__":
@@ -44,7 +45,7 @@ if __name__ == "__main__":
     else:
         raise FileNotFoundError(f"Config file not found at {args.config}")
 
-    if (not config_args.train and not config_args.test):
+    if (not config_args.train and not config_args.test and not config_args.test_ext):
         raise TypeError(
             "Please specify, whether you want to run the training or testing code by setting the parameter --train=True or --test=True")
     
@@ -146,14 +147,62 @@ if __name__ == "__main__":
                                             arguments=config_args, class_weights=class_weights.to(device), num_ord_classes=config_args.number_ord_classes,
                                             lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs)
         # print test_usual_metrics_mal
-        print('Test total loss = %.3f, test pred loss = %.3f, test attribute loss = %.3f' % (
-            test_loss_all['total'], test_loss_all['pred'], test_loss_all['attr']))
+        print("Test total loss = ",test_loss_all)
         print(f"Test Accuracy {test_usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {test_usual_metrics_mal['balanced_accuracy']:.3f}")
-        print(f"Test Mean Absolute Error {test_usual_metrics_mal['mae']:.3f}, UOC Index {test_usual_metrics_mal['uoc_index']:.3f}, QWK {test_usual_metrics_mal['qwk']:.3f}")
         print("Test Attributes within 1: " + str(test_correct_att_within1_norm))
         print("Test Attributes: " + str(test_correct_att_norm))
+        print(f"Test Mean Absolute Error {test_usual_metrics_mal['mae']:.3f}, UOC Index {test_usual_metrics_mal['uoc_index']:.3f}, QWK {test_usual_metrics_mal['qwk']:.3f}")
     
     if config_args.test_ext:
+        train_loader, val_loader, test_loader, attr_label_names = load_lidc(batch_size=config_args.batch_size,
+                                                        resize_shape=config_args.crop_size,
+                                                        splitnumber=config_args.splitnumber,
+                                                        path_to_save_files=config_args.path_to_save_dataset,
+                                                        margin_too_big_size=config_args.margin_too_big_size, 
+                                                        number_ord_classes=config_args.number_ord_classes)
+        if config_args.model_name == None:
+            raise TypeError("Please specify the path to model by setting the parameter --model_name=\"name_model\"")
+        dist.init_process_group(backend='nccl')
+        # rank = dist.get_rank()
+        # torch.cuda.set_device(rank)
+        # device = torch.device(f"cuda:{rank}")
+        num_gpus = torch.cuda.device_count()
+        if num_gpus == 0:
+            device = torch.device("cpu")
+            print("Warning: No GPUs found. Running on CPU.")
+        else:
+            device = torch.device("cuda:0")  # Default to the first GPU
+            print(f"Using GPU {device}")
+        seed = 1
+        torch.manual_seed(seed)
+        torch.cuda.manual_seed(seed)
+        np.random.seed(seed)
+        logging.basicConfig(stream=sys.stdout, level=logging.INFO)
+        resize_shape=(config_args.crop_size, config_args.crop_size, config_args.crop_size)
+        path_model = config_args.path_to_save_outputs + "/Model/" + config_args.model_name + ".pt"
+        checkpoint = torch.load(path_model, map_location=device)
+        if isinstance(checkpoint, torch.nn.Module):
+            print("Checkpoint contains a full model. Removing DDP wrapper if needed.")
+            model = checkpoint
+            if isinstance(model, torch.nn.parallel.DistributedDataParallel):
+                model = model.module  # Remove DDP wrapper
+        else:
+            print("Checkpoint contains only state_dict. Initializing model first.")
+            model = SimplerThreeDCapsNet(input_size=[1, *resize_shape], numcaps=8, routings=config_args.routings,
+                             out_dim_caps=config_args.out_dim_caps, activation_fn="softmax", num_ord_classes=config_args.number_ord_classes,
+                             device=device)  # Initialize your model class here
+            model.load_state_dict(checkpoint)
+
+        model.to(device)
+        average_annotations_df = pd.read_csv(os.path.join(config_args.path_to_save_dataset, "average_annotations_LIDC-IDRI.csv"))
+        # get ordinal_malignancy from average_annotations_df filtering by split_{splitnumber} == train
+        ordinal_malignancy_label_train = average_annotations_df[average_annotations_df["split_" + str(config_args.splitnumber)] == "train"][f"ordinal_malignancy_{config_args.number_ord_classes}classes"]
+        classes_array = np.array([int(c) for c in ordinal_malignancy_label_train])
+        class_weights = class_weight.compute_class_weight(class_weight='balanced', classes=np.unique(classes_array), y=classes_array)
+        print(f"{class_weights=}")
+        class_weights = (
+            torch.from_numpy(class_weights).float().to(device)
+        )
         ### LOAD test data from lungAmbition!
         df_merged = pd.read_csv('/gpfs/projects/computacion/cobom/data/LungAmbition/Excels_merged/LungAmbitionMergedAll7nov2024.csv')
         df_merged = df_merged[['ID_proteinData', 'Stage_category', 'NRRD_File', 'SEG_Files']]
@@ -178,19 +227,14 @@ if __name__ == "__main__":
         df_merged['Malignancy'] = df_merged['Cancer_Status'].apply(lambda x: 0 if x == 0 else 2)
         print("Total number of malignancy labels:", df_merged.Malignancy.value_counts())
         print(f"Total number of patients per Group to analyze: {df_merged.Group.value_counts()}")
-        test_loader = load_lungAmbition(df_merged, batch_size=args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
-        if config_args.model_name == None:
-            raise TypeError("Please specify the path to model by setting the parameter --model_name=\"name_model\"")
-        path_model = config_args.path_to_save_outputs + "/Model/" + config_args.model_name + ".pt"
-        model = torch.load(path_model)
+        test_loader = load_lungAmbition(df_merged, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
         path_to_save_figs = config_args.path_to_save_outputs + "/Test/" + "ConfMatrix_TestLungAmbition_" + config_args.model_name
-        test_loss_all, test_usual_metrics_mal, test_correct_att_within1_norm, test_correct_att_norm = test_lungAmbition(testmodel=model, 
+        path_to_save_csvs = config_args.path_to_save_outputs + "/Test/" + "TestResultsLungAmbition_" + config_args.model_name
+        test_usual_metrics_mal, results_1, results_c_a, results_a_a = test_lungAmbition(testmodel=model, 
                                              data_loader=test_loader, attr_label_names = attr_label_names, 
                                              arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
-                                             lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs)
+                                             lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs)
         # print test_usual_metrics_mal
-        print('Test total loss = %.3f, test pred loss = %.3f, test attribute loss = %.3f' % (
-            test_loss_all['total'], test_loss_all['pred'], test_loss_all['attr']))
         print(f"Test Accuracy {test_usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {test_usual_metrics_mal['balanced_accuracy']:.3f}")
         print(f"Test Mean Absolute Error {test_usual_metrics_mal['mae']:.3f}, UOC Index {test_usual_metrics_mal['uoc_index']:.3f}, QWK {test_usual_metrics_mal['qwk']:.3f}")
         print("Test Attributes within 1: " + str(test_correct_att_within1_norm))

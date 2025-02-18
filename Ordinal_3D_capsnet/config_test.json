@@ -9,13 +9,13 @@
     "shareAttrLabels": 1.0,
     "crop_size": 32,
     "train": false,
-    "test": true,
-    "test_ext": false,
-    "model_name": "Model17febB128_32ArchBN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split2",
+    "test": false,
+    "test_ext": true,
+    "model_name": "Model16febB128_32ArchBN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1",
     "out_dim_caps": 16,
     "path_to_save_outputs": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/ThreeDProtoCaps/32ArchBN2RoutCyclicLR_AdamW_BetaCEeta05_lambdaAttr3_3classes_valPat20",
     "path_to_save_dataset": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/ThreeDProtoCaps/Datasets/LIDC-IDRI",
-    "name_output_file": "Test_Run17febB128_32ArchBN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split2.txt",
+    "name_output_file": "Test_LungAmbition_Run17febB128_32ArchBN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1.txt",
     "margin_too_big_size": 0,
     "splitnumber": 1
 }

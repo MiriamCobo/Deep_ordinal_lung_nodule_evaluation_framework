@@ -13,6 +13,7 @@ from torchmetrics import Dice
 from model.metrics import calculate_metrics
 from model.loss_M import total_loss
 import pandas as pd
+from sklearn.metrics import confusion_matrix, accuracy_score, balanced_accuracy_score, precision_score, recall_score, f1_score
 
 
 def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_classes, arguments, lam_attr, device):
@@ -216,8 +217,10 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_c
     usual_metrics_mal, results_1, results_c_a, results_a_a = calculate_metrics(y_true=all_true_mal, y_pred=all_pred_mal)
     print("usual metrics mal", usual_metrics_mal)
     # calculate % of class 1
-    class_indet_percentage = np.sum(y_pred == 1) / len(y_pred)*100
-    print("Percentage indet (class 1):", class_indet_percentage)
+    class_indet_percentage = np.sum(all_pred_mal == 1) / len(all_pred_mal)*100
+    print("Percentage indet (class 1) predicted:", class_indet_percentage)
+    total_indet_ground_truth = np.sum(all_true_mal == 1) / len(all_true_mal)*100
+    print("Percentage indet (class 1) ground truth:", total_indet_ground_truth)
     # save to csv in path_to_save_csvs
     df = pd.DataFrame({
         "scan_id": all_ids,
@@ -291,7 +294,33 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_c
     return test_loss_total, usual_metrics_mal, correct_att_within1 / len(data_loader.dataset), correct_att / len(data_loader.dataset), \
         results_1, results_c_a, results_a_a
 
-def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, arguments, lam_attr, device, path_to_save_figs):
+def filter_and_count_classes(y_true, y_pred):
+    """
+    Filters and maps class predictions while separately counting class 3 predictions.
+
+    - Maps predictions:
+      - Class 0 -> Negative (0)
+      - Class 2 -> Positive (1)
+    - Ignores predictions that are class 1 and counts them separately.
+
+    Returns:
+    - new_y_true: Mapped ground truth labels (0 or 1) for valid predictions.
+    - new_y_pred: Mapped predicted labels (0 or 1) for valid predictions.
+    - count_class_3: Number of instances where the prediction was class 3.
+    """
+    # Mask for valid predictions (only classes 1,2,4,5)
+    valid_mask = np.isin(y_pred, [0, 2])
+
+    # Count occurrences of class 3 in predictions
+    count_class_3 = np.sum(y_pred == 1)
+
+    # Apply mapping only to valid predictions
+    new_y_true = np.where(np.isin(y_true[valid_mask], [0]), 0, 1)  # 0 for (1,2), 1 for (4,5)
+    new_y_pred = np.where(np.isin(y_pred[valid_mask], [0]), 0, 1)  # 0 for (1,2), 1 for (4,5)
+
+    return new_y_true, new_y_pred, count_class_3
+
+def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, num_ord_classes, arguments, lam_attr, device, path_to_save_figs, path_to_save_csvs):
     """
     Test model in LungAmbition dataset
     :param testmodel: model to be tested
@@ -303,9 +332,6 @@ def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, a
     :return: [tested model, mal_accuracy, attribute_accuracies]
     """
     testmodel.eval()
-    test_loss_total = 0
-    test_loss_pred = 0
-    test_loss_attr = 0
     # save predictions and labels for calculating metrics
     all_pred_mal = []
     all_true_mal = []
@@ -320,34 +346,103 @@ def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, a
             # y_mask = batch["seg"].to(device, dtype=torch.float)
             y_mal=batch["mal"]
             sampleID=batch["id"]
-            y_attributes = batch["attr"].to(device, dtype=torch.float)
             all_id_patient.extend(batch["id"])
             all_segment_path.extend(batch["seg_path"])
             pred_mal, pred_attr = testmodel(x)
-            pred_mal=np.argmax(pred_mal.cpu().detach().numpy(), axis=1)
-
-            _, L_pred, _ = total_loss(y=y_mal, y_pred=pred_mal,
-                                        attr_gt = y_attributes, attr_pred=pred_attr,
-                                        lam_attr=lam_attr,
-                                        sample_id=sampleID,
-                                        idx_with_attri=sampleID,
-                                        ord_weights=class_weights,
-                                        arguments=arguments, device=device)
-            test_loss_pred += L_pred.item() * x.size(0)
-
+            pred_mal = pred_mal.squeeze(dim=-1)
+            pred_mal_ord=np.argmax(pred_mal.cpu().detach().numpy(), axis=1)
+            pred_attr[:, [0, 3, 4, 5, 6, 7]] *= 4
+            pred_attr[:, 1] *= 3
+            pred_attr[:, 2] *= 5
+            pred_attr += 1
+            all_pred_attr.append(pred_attr.cpu().detach().numpy())
             ### append to pred_label and gold_label
-            all_pred_mal.extend(y_mal.cpu().detach().numpy())
-            all_true_mal.extend(pred_mal)
-
-    test_loss_pred /= len(data_loader.dataset)
-    all_test_loss = {'total': test_loss_total, 'pred': test_loss_pred, 'attr': test_loss_attr}
-    # Concatenate all predictions and ground truths
-    all_pred_mal = np.concatenate(all_pred_mal)
-    all_true_mal = np.concatenate(all_true_mal)
-    all_pred_attr = np.concatenate(all_pred_attr)
-    all_true_attr = np.concatenate(all_true_attr)
+            all_pred_mal.extend(pred_mal_ord)
+            all_true_mal.extend(y_mal.numpy())
+    print("all_pred_mal", all_pred_mal)
+    print("all_true_mal", all_true_mal)
+    # convert to np array
+    all_pred_mal = np.array(all_pred_mal)
+    all_true_mal = np.array(all_true_mal)
     # calculate metrics for ordinal malignancy prediction
     usual_metrics_mal, results_1, results_c_a, results_a_a = calculate_metrics(y_true=all_true_mal, y_pred=all_pred_mal)
+    print("usual metrics mal", usual_metrics_mal)
+    # calculate % of class 1
+    class_indet_percentage = np.sum(all_pred_mal == 1) / len(all_pred_mal)*100
+    print("Percentage indet (class 1) predicted:", class_indet_percentage)
+    total_indet_ground_truth = np.sum(all_true_mal == 1) / len(all_true_mal)*100
+    print("Percentage indet (class 1) ground truth:", total_indet_ground_truth)
+    y_true_bin, y_pred_bin, count_class_3 = filter_and_count_classes(all_true_mal, all_pred_mal)
+    print(f"Class 3 Predictions: {count_class_3}")
+    print(f"% Class 3 Predictions: {count_class_3 / len(all_pred_mal) * 100:.2f}%")
+
+    # Compute Confusion Matrix
+    cm = confusion_matrix(y_true_bin, y_pred_bin)
+
+    # Extract TP, FP, FN, TN
+    TN, FP, FN, TP = cm.ravel()
+
+    # Compute Metrics
+    accuracy = accuracy_score(y_true_bin, y_pred_bin)
+    balanced_acc = balanced_accuracy_score(y_true_bin, y_pred_bin)
+    recall = recall_score(y_true_bin, y_pred_bin)  # Sensitivity / TPR
+    precision = precision_score(y_true_bin, y_pred_bin)  # PPV
+    specificity = TN / (TN + FP) if (TN + FP) > 0 else 0  # TNR
+    npv = TN / (TN + FN) if (TN + FN) > 0 else 0  # NPV
+    f1 = f1_score(y_true_bin, y_pred_bin)
+
+    # Display results
+    metrics = {
+        "Accuracy": accuracy,
+        "Balanced Accuracy": balanced_acc,
+        "Sensitivity (Recall, TPR)": recall,
+        "Precision (PPV)": precision,
+        "Specificity (TNR)": specificity,
+        "Negative Predictive Value (NPV)": npv,
+        "F1-Score": f1
+    }
+
+    # Print Metrics
+    for metric, value in metrics.items():
+        print(f"{metric}: {value:.4f}")
+
+    all_pred_attr = np.concatenate(all_pred_attr)
+    all_ids = np.array(all_id_patient)
+    all_ids = np.squeeze(all_ids)
+    num_samples = len(all_ids)
+
+    if (
+        len(all_true_mal) != num_samples or
+        len(all_pred_mal) != num_samples or
+        all_pred_attr.shape[0] != num_samples
+    ):
+        print(f"Size mismatch detected!")
+        print(f"  - all_pred_mal: {all_pred_mal.shape}")
+        print(f"  - all_true_mal: {all_true_mal.shape}")
+        print(f"  - all_pred_attr: {all_pred_attr.shape}")
+        print(f"  - all_ids: {all_ids.shape}")
+    else:
+        print(f"All arrays have matching sizes: {num_samples}")
+    all_ids = np.squeeze(all_ids)  # Convert (106,1) → (106,)
+    all_true_mal = np.squeeze(all_true_mal)  # Convert (106,1) → (106,)
+    print(f"Shape of all_ids: {all_ids.shape}")
+    print(f"Shape of all_pred_mal: {all_pred_mal.shape}")
+    print(f"Shape of all_true_mal: {all_true_mal.shape}")
+    print(f"Shape of all_pred_attr: {all_pred_attr.shape}")
+    # save to csv in path_to_save_csvs
+    df = pd.DataFrame({
+        "scan_id": all_ids,
+        "pred_mal": all_pred_mal,
+        "true_mal": all_true_mal
+    })
+    # Add attribute-wise columns
+    num_attributes = all_pred_attr.shape[1]  # Number of attributes
+    print("num_attributes", num_attributes)
+    for at in range(num_attributes):
+        attr_name = attr_label_names[at]  # Get the attribute name dynamically
+        df[f"pred_{attr_name}"] = all_pred_attr[:, at]  # Predicted values
+
+    df.to_csv(path_to_save_csvs+".csv", index=False)
 
     global_confusion_matrix = confusion_matrix(all_true_mal, all_pred_mal, labels=[0,1,2])
     # Create the plot
@@ -375,4 +470,4 @@ def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, a
     # Save the plot
     plt.savefig(path_to_save_figs)
 
-    return all_test_loss, usual_metrics_mal, results_1, results_c_a, results_a_a
+    return usual_metrics_mal, results_1, results_c_a, results_a_a

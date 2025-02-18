@@ -7,4 +7,4 @@ Run 2 process, 4 gpus each
 
 nohup torchrun --nproc_per_node=8 --nnodes=1 main_original.py > OutRun12febB128_32Arch2RoutCyclicLR_AdamW_BinomialCEeta08_lambdaAttr3.out 2>&1 &
 
-To run umap: CUDA_VISIBLE_DEVICES=0 torchrun --nnodes=1 --nproc_per_node=1 --rdzv_backend=c10d --master_port=29501 featureMaps.py
+To run umap: CUDA_VISIBLE_DEVICES=0 torchrun --nnodes=1 --nproc_per_node=1 --rdzv_backend=c10d --master_port=29501 featureMapsLungAmbition.py
