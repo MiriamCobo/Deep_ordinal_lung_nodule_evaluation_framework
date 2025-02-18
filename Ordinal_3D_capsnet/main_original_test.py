@@ -218,7 +218,7 @@ if __name__ == "__main__":
         # select only columns
         df_merged = df_merged[['ID_proteinData', 'Group', 'Stage_category', 'NRRD_File', 'SEG_Files', 'Cancer_Status', 'TimeYears_CT_blood']]
         # filter patients where Group is False_Positive
-        # df_merged = df_merged[df_merged['Group'] != 'False_Positive']
+        df_merged = df_merged[df_merged['Group'] != 'False_Positive']
         # if Cancer_Status is 1, then filer only if TimeYears_CT_blood is 0
         df_merged = df_merged[(df_merged['Cancer_Status'] == 0) | ((df_merged['Cancer_Status'] == 1) & (df_merged['TimeYears_CT_blood'] == 0))]
         # skip patients where SEG_Files is an empty listMalignancy
@@ -237,8 +237,6 @@ if __name__ == "__main__":
         # print test_usual_metrics_mal
         print(f"Test Accuracy {test_usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {test_usual_metrics_mal['balanced_accuracy']:.3f}")
         print(f"Test Mean Absolute Error {test_usual_metrics_mal['mae']:.3f}, UOC Index {test_usual_metrics_mal['uoc_index']:.3f}, QWK {test_usual_metrics_mal['qwk']:.3f}")
-        print("Test Attributes within 1: " + str(test_correct_att_within1_norm))
-        print("Test Attributes: " + str(test_correct_att_norm))
 
     # Clean up
     # dist.destroy_process_group()

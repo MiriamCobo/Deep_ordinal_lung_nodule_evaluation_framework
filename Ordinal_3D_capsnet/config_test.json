@@ -15,7 +15,7 @@
     "out_dim_caps": 16,
     "path_to_save_outputs": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/ThreeDProtoCaps/32ArchBN2RoutCyclicLR_AdamW_BetaCEeta05_lambdaAttr3_3classes_valPat20",
     "path_to_save_dataset": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/ThreeDProtoCaps/Datasets/LIDC-IDRI",
-    "name_output_file": "Test_LungAmbition_Run17febB128_32ArchBN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1.txt",
+    "name_output_file": "Test_LungAmbition_noFalsePos_Run17febB128_32ArchBN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1.txt",
     "margin_too_big_size": 0,
     "splitnumber": 1
 }
