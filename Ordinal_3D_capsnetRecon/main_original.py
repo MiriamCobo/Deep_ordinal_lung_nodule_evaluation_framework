@@ -198,9 +198,9 @@ if __name__ == "__main__":
             model, all_train_loss, usual_metrics_mal, correct_att_within1_norm, correct_att_norm = train_model( ### here Id return epoch metrics
                 model, train_loader, config_args, optim=optimizer,
                 idx_with_attri=train_samples_with_attrLabels_Loss, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
-                lam_attr=config_args.lam_attr, device=device)
-            print('Train total loss = %.3f, pred loss = %.3f, attribute loss = %.3f' % (
-                all_train_loss['total'], all_train_loss['pred'], all_train_loss['attr']))
+                lam_attr=config_args.lam_attr, lam_recon=config_args.lam_recon, device=device)
+            print('Train total loss = %.3f, pred loss = %.3f, attribute loss = %.3f, reconstruction loss = %.3f' % (
+                all_train_loss['total'], all_train_loss['pred'], all_train_loss['attr'], all_train_loss['recon']))
             print(f"Training Accuracy {usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {usual_metrics_mal['balanced_accuracy']:.3f}")
             print(f"Training Mean Absolute Error {usual_metrics_mal['mae']:.3f}, UOC Index {usual_metrics_mal['uoc_index']:.3f}, QWK {usual_metrics_mal['qwk']:.3f}")
             print("Training Attributes within 1: " + str(correct_att_within1_norm))
@@ -210,9 +210,9 @@ if __name__ == "__main__":
             val_loss_all, val_usual_metrics_mal, val_correct_att_within1_norm, val_correct_att_norm = val_lidc(testmodel=model, 
                                              data_loader=val_loader, attr_label_names = attr_label_names, 
                                              arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
-                                             lam_attr=config_args.lam_attr, device=device)
-            print('Val total loss = %.3f, val pred loss = %.3f, val attribute loss = %.3f' % (
-                val_loss_all['total'], val_loss_all['pred'], val_loss_all['attr']))
+                                             lam_attr=config_args.lam_attr, lam_recon=config_args.lam_recon, device=device)
+            print('Val total loss = %.3f, val pred loss = %.3f, val attribute loss = %.3f, val reconstruction loss = %.3f' % (
+                val_loss_all['total'], val_loss_all['pred'], val_loss_all['attr'], val_loss_all['recon']))
             # scheduler.step(val_loss_all['total'])
             scheduler.step()
             lrs.append(scheduler.get_last_lr()[0])
@@ -277,10 +277,10 @@ if __name__ == "__main__":
             test_loss_all, test_usual_metrics_mal, test_correct_att_within1_norm, test_correct_att_norm, results_1, results_c_a, results_a_a = test_lidc(testmodel=model, 
                                                 data_loader=test_loader, attr_label_names = attr_label_names, 
                                                 arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
-                                                lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs)
+                                                lam_attr=config_args.lam_attr, lam_recon=config_args.lam_recon, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs)
             # print test_usual_metrics_mal
-            print('Test total loss = %.3f, test pred loss = %.3f, test attribute loss = %.3f' % (
-                test_loss_all['total'], test_loss_all['pred'], test_loss_all['attr']))
+            print('Test total loss = %.3f, test pred loss = %.3f, test attribute loss = %.3f, test reconstruction loss = %.3f' % (
+                test_loss_all['total'], test_loss_all['pred'], test_loss_all['attr'], test_loss_all['recon']))
             print(f"Test Accuracy {test_usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {test_usual_metrics_mal['balanced_accuracy']:.3f}")
             print(f"Test Mean Absolute Error {test_usual_metrics_mal['mae']:.3f}, UOC Index {test_usual_metrics_mal['uoc_index']:.3f}, QWK {test_usual_metrics_mal['qwk']:.3f}")
             print("Test Attributes within 1: " + str(test_correct_att_within1_norm))
@@ -300,7 +300,7 @@ if __name__ == "__main__":
         test_loss_all, test_usual_metrics_mal, test_correct_att_within1_norm, test_correct_att_norm = test_lungAmbition(testmodel=model, 
                                              data_loader=test_loader, attr_label_names = attr_label_names, 
                                              arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
-                                             lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs)
+                                             lam_attr=config_args.lam_attr, lam_recon=config_args.lam_recon, device=device, path_to_save_figs = path_to_save_figs)
         # print test_usual_metrics_mal
         print('Test total loss = %.3f, test pred loss = %.3f, test attribute loss = %.3f' % (
             test_loss_all['total'], test_loss_all['pred'], test_loss_all['attr']))

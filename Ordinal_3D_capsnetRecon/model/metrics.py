@@ -2,7 +2,8 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, mean_absolute_error, cohen_kappa_score, recall_score, precision_score
 from model.imbalanced_ordinal_metric import imbalanced_ordinal_classification_index, uoc_index
-
+from monai.metrics import DiceMetric
+from monai.transforms import AsDiscrete
 
 def calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre, beta_rec):
     """
@@ -133,3 +134,39 @@ def calculate_binary_metrics(y_true, y_pred):
     # return results
     results = {"accuracy": accuracy, "balanced_accuracy": balanced_accuracy, "sensitivity": sensitivity, "specificity": specificity, "precision": precision, "f1_score": f1_score}
     return results
+
+def calculate_dice_score(all_true_masks, all_pred_masks):
+    """
+    Computes the Dice Similarity Coefficient (DSC) for a batch of masks using MONAI's DiceMetric.
+
+    Args:
+        all_true_masks (torch.Tensor or list of torch.Tensor): List or batch tensor of ground truth masks (B, C, H, W, D)
+        all_pred_masks (torch.Tensor or list of torch.Tensor): List or batch tensor of predicted masks (B, C, H, W, D)
+
+    Returns:
+        torch.Tensor: Dice coefficient (scalar value)
+    """
+    # Convert lists to tensors if needed
+    if isinstance(all_true_masks, list):
+        all_true_masks = torch.stack(all_true_masks)
+    if isinstance(all_pred_masks, list):
+        all_pred_masks = torch.stack(all_pred_masks)
+
+    # Ensure both tensors have the same shape
+    assert all_true_masks.shape == all_pred_masks.shape, "Shape mismatch between true and predicted masks"
+
+    # Initialize MONAI's Dice Metric
+    dice_metric = DiceMetric(include_background=True, reduction="mean_batch")
+
+    # Binarize predictions
+    post_trans = AsDiscrete(threshold=0.5)
+    all_pred_masks_bin = post_trans(all_pred_masks)
+
+    # Compute Dice score
+    dice_metric(y_pred=all_pred_masks_bin, y=all_true_masks)  
+    dsc = dice_metric.aggregate()  # Get batch-wise Dice scores
+
+    # Reset to avoid memory issues in MONAI
+    dice_metric.reset()
+
+    return dsc

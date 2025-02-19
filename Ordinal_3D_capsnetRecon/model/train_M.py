@@ -8,10 +8,10 @@ from sklearn.metrics import confusion_matrix
 from model.loss_M import total_loss
 import gc
 import os
-from model.metrics import calculate_metrics
+from model.metrics import calculate_metrics, calculate_dice_score
 
 
-def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class_weights, num_ord_classes, lam_attr, device):
+def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class_weights, num_ord_classes, lam_attr, lam_recon, device):
     """
     Train model for one epoch.
     :param trainmodel: model to be trained
@@ -36,23 +36,28 @@ def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class
     all_true_mal = []
     all_pred_attr = []
     all_true_attr = []
+    all_true_masks = []
+    all_pred_masks = []
     train_loss_total = 0
     train_loss_pred = 0
     train_loss_attr = 0
+    train_loss_recon = 0
 
     for i, (x, y_mask, y_attributes, y_mal, sampleID) in enumerate(data_loader):
         gc.collect()
         torch.cuda.empty_cache()
 
-        x, y_attributes, y_mal = x.to(device, dtype=torch.float), \
+        x, y_mask, y_attributes, y_mal = x.to(device, dtype=torch.float), \
+            y_mask.to(device, dtype=torch.float), \
             y_attributes.to(device, dtype=torch.float), y_mal.to(device, dtype=torch.int64)
-        # y_mask.to(device, dtype=torch.float), \
+        
 
-        pred_mal, pred_attr = trainmodel(x)
+        pred_mal, pred_attr, x_recon = trainmodel(x)
         pred_mal_ord = np.argmax(pred_mal.cpu().detach().numpy(), axis=1)
         # pred_mal = torch.squeeze(pred_mal)
 
-        loss, L_pred, L_attr = total_loss(y=y_mal, y_pred=pred_mal,
+        loss, L_pred, L_attr, L_recon = total_loss(y=y_mal, y_pred=pred_mal,
+                                        x=y_mask, x_recon=x_recon, lam_recon=lam_recon,
                                         attr_gt=y_attributes,attr_pred=pred_attr,
                                         lam_attr=lam_attr,sample_id=sampleID,
                                         idx_with_attri=idx_with_attri,
@@ -66,9 +71,12 @@ def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class
         train_loss_total += loss.item()* x.size(0)
         train_loss_pred += L_pred.item()* x.size(0)
         train_loss_attr += L_attr.item()* x.size(0)
-        
+        train_loss_recon += L_recon.item()* x.size(0)
+        all_true_masks.append(y_mask.cpu().detach().numpy())
+        all_pred_masks.append(x_recon.cpu().detach().numpy())
         all_pred_mal.append(pred_mal_ord)
         all_true_mal.append(y_mal.cpu().detach().numpy())
+
         # print("all_pred_mal", all_pred_mal)
         # print("all_true_mal", all_true_mal)
         # Each attribute's values are rescaled and shifted (+1)
@@ -87,18 +95,22 @@ def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class
     train_loss_total /= len(data_loader.dataset)
     train_loss_pred /= len(data_loader.dataset)
     train_loss_attr /= len(data_loader.dataset)
-    all_train_loss = {'total': train_loss_total, 'pred': train_loss_pred, 'attr': train_loss_attr}
+    train_loss_recon /= len(data_loader.dataset)
+    all_train_loss = {'total': train_loss_total, 'pred': train_loss_pred, 'attr': train_loss_attr, 'recon': train_loss_recon}
     # Concatenate all predictions and ground truths
     all_pred_mal = np.concatenate(all_pred_mal)
     all_true_mal = np.concatenate(all_true_mal)
     all_pred_attr = np.concatenate(all_pred_attr)
     all_true_attr = np.concatenate(all_true_attr)
+    all_true_masks = np.concatenate(all_true_masks)
+    all_pred_masks = np.concatenate(all_pred_masks)
     # print counts of all_pred_mal and all_true_mal per class
     print("Counts of all_true_mal per class: ", np.unique(all_true_mal, return_counts=True))
     print("Counts of all_pred_mal per class: ", np.unique(all_pred_mal, return_counts=True))
     # calculate metrics for ordinal malignancy prediction
     usual_metrics_mal, results_1, results_c_a, results_a_a = calculate_metrics(y_true=all_true_mal, y_pred=all_pred_mal)
-
+    dice_score = calculate_dice_score(all_true_masks=all_true_masks, all_pred_masks=all_pred_masks)
+    print("Train dice score reconstruction:", dice_score)
     # accuracy for the attributes
     # a_labels: The valid discrete labels for each attribute:
     # Default: [1,2,3,4,5]

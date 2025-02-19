@@ -10,7 +10,7 @@ import numpy as np
 # from monai.losses import DiceLoss
 
 
-def total_loss(y, y_pred, attr_gt, attr_pred, lam_attr,
+def total_loss(y, y_pred, x, x_recon, lam_recon, attr_gt, attr_pred, lam_attr,
                sample_id, idx_with_attri, ord_weights, num_ord_classes, device, arguments):
     # print(f"Debugging: y_pred: {y_pred}")  
     # print(f"Debugging: y: {y}") 
@@ -31,9 +31,12 @@ def total_loss(y, y_pred, attr_gt, attr_pred, lam_attr,
     for i in range(attr_gt.shape[-1]):
         L_attr += nn.MSELoss().to(device)(attr_pred[batchidx_with_attri, i], attr_gt[batchidx_with_attri, i])
 
-    total_loss = L_pred + lam_attr * L_attr
+    # reconstruction
+    L_recon = nn.MSELoss()(x_recon, x)
+
+    total_loss = L_pred + lam_attr * L_attr + lam_recon * L_recon
         
-    return total_loss, L_pred, lam_attr * L_attr
+    return total_loss, L_pred, lam_attr * L_attr, lam_recon * L_recon
 
 # class BinomialUnimodal_MSE_Loss_K3(nn.Module):
 #     def __init__(self):
