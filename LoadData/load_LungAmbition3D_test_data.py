@@ -318,9 +318,9 @@ def load_lungAmbition(df_merged, batch_size, spatial_size=[48, 48, 48], shuffle=
     # Prepare the dataset metadata
     for _, row in df_merged.iterrows():
         if len(row['SEG_Files']) > 0:
-            img_path = row['NRRD_File'].replace('tenerife/', '')
+            img_path = row['NRRD_File'].replace('/home/ubuntu/tenerife/', '/gpfs/projects/computacion/cobom/')
             for seg_file in row['SEG_Files']:
-                seg_path = seg_file.replace('tenerife/', '')
+                seg_path = seg_file.replace('/home/ubuntu/tenerife/', '/gpfs/projects/computacion/cobom/')
                 data_list.append({
                     "image": img_path,
                     "seg": seg_path,
@@ -328,14 +328,13 @@ def load_lungAmbition(df_merged, batch_size, spatial_size=[48, 48, 48], shuffle=
                     "id": row["ID_proteinData"],
                     "seg_path": seg_path
                 })
-
     # Create the Dataset and DataLoader
     dataset = LungAmbitionDataset(data_list, crop_size, type_processing)
     loader = DataLoader(
         dataset,
         batch_size=batch_size,
         shuffle=shuffle,
-        num_workers=2,
+        num_workers=1,
         pin_memory=torch.cuda.is_available()
     )
 

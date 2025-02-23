@@ -36,7 +36,7 @@ class DenseCapsule(nn.Module):
     :param routings: number of iterations for the routing algorithm
     """
 
-    def __init__(self, in_num_caps, in_dim_caps, out_num_caps, out_dim_caps, device, routings=3, activation_fn="softmax"):
+    def __init__(self, in_num_caps, in_dim_caps, out_num_caps, out_dim_caps, device, routings=3, activation_fn="softmax", K=20):
         super(DenseCapsule, self).__init__()
         self.in_num_caps = in_num_caps
         self.in_dim_caps = in_dim_caps
@@ -52,6 +52,27 @@ class DenseCapsule(nn.Module):
         # Xavier or He initialization could be tested potentially too
         self.activation_fn = activation_fn
         self.device = device
+        self.K = K  # Number of quantization bins for REM
+
+    def quantize(self, routing_coeffs):
+        """
+        Equation (7): Uniform quantization function q_K(c_ij).
+        """
+        quantized_coeffs = torch.round(routing_coeffs * (self.K - 1)) / (self.K - 1)
+        return quantized_coeffs
+
+    def compute_entropy(self, routing_coeffs):
+        """
+        Equations (8) and (9): Compute entropy for routing coefficients.
+        Computes entropy per capsule using probability distributions.
+        """
+        # Compute probability distribution of routing coefficients
+        probs = routing_coeffs / routing_coeffs.sum(dim=-1, keepdim=True)  # Normalize per input capsule
+
+        # Compute entropy per input capsule (sum over last dim)
+        entropy = -torch.sum(probs * torch.log2(probs + 1e-8), dim=-1)  # Sum over in_num_caps
+
+        return entropy  # Shape: [batch_size, out_num_caps, in_num_caps]
 
     def forward(self, x):
         # x.size=[batch, in_num_caps, in_dim_caps]
@@ -76,7 +97,7 @@ class DenseCapsule(nn.Module):
 
         # The prior for coupling coefficient, initialized as zeros.
         # b.size = [batch, out_num_caps, in_num_caps]
-        b = torch.zeros(x.size(0), self.out_num_caps, self.in_num_caps, device=x.device) ## change to x.device for umap!!
+        b = 0.01 * torch.randn(x.size(0), self.out_num_caps, self.in_num_caps, device=x.device)# torch.zeros(x.size(0), self.out_num_caps, self.in_num_caps, device=x.device) ## change to x.device for umap!!
         # the coupling coefficients are critical in routing-by-agreement algorithm
         # Initializes all logits to 0, meaning that all input capsules 
         # are initially equally "coupled" to all output capsules
@@ -84,10 +105,33 @@ class DenseCapsule(nn.Module):
         # between each input capsule and output capsule
 
         assert self.routings > 0, 'The \'routings\' should be > 0.'
+        prev_entropy = None
         for i in range(self.routings):
             # c.size = [batch, out_num_caps, in_num_caps]
             if self.activation_fn == "softmax":
                 c = F.softmax(b, dim=1)
+
+                # Equation (7): Apply quantization, from paper https://arxiv.org/pdf/2204.01298
+                quantized_c = self.quantize(c)
+
+                # Equation (8) & (9): Compute entropy
+                entropy_per_class = self.compute_entropy(quantized_c)
+                print("entropy_per_class: ", entropy_per_class)
+                # print("entropy_per_class", entropy_per_class)
+                # print("Shape entropy_per_class", entropy_per_class.shape)
+                entropy_per_class = entropy_per_class.view(x.size(0), self.out_num_caps, 1)
+                norm_x_hat = torch.norm(x_hat, dim=-1)
+                # print("norm_x_hat", norm_x_hat)
+                # print("Shape norm_x_hat", norm_x_hat.shape)
+                # print("b", b)
+                # print("Shape b", b.shape)
+                # print("entropy_per_class", entropy_per_class)
+                # print("Shape entropy_per_class", entropy_per_class.shape)
+                # Apply entropy regularization: Modify routing logits (b)
+                b = b - 0.01 * entropy_per_class * norm_x_hat
+                if prev_entropy is not None and torch.abs(entropy_per_class - prev_entropy).mean() < 1e-4:
+                    break
+                prev_entropy = entropy_per_class
                 # when b ijk = 0 for all k, cijk = 1/out_num_caps
                 # which in our case means that each coupling coefficient starts as c ijk = 1/8 = 0.125
             elif self.activation_fn == "sigmoid":
@@ -95,6 +139,8 @@ class DenseCapsule(nn.Module):
             # shape of c is [batch, out_num_caps, in_num_caps]
             elif self.activation_fn == "squash":
                 c = squash(b, axis=-1)
+            else:
+                raise ValueError("Invalid activation_fn")
 
             # At last iteration, use `x_hat` to compute `outputs` in order to backpropagate gradient
             if i == self.routings - 1: ## final iteration
@@ -161,10 +207,10 @@ class PrimaryCapsule(nn.Module):
         super(PrimaryCapsule, self).__init__()
         self.dim_caps = dim_caps
         self.conv = nn.Conv3d(in_channels, out_channels, kernel_size=kernel_size, stride=stride, padding=padding)
-        self.batch_norm = nn.BatchNorm3d(out_channels) # adding batch normalization
+        # self.batch_norm = nn.BatchNorm3d(out_channels) # adding batch normalization
     def forward(self, x):
         outputs = self.conv(x)
-        outputs = self.batch_norm(outputs) # adding batch normalization
+        # outputs = self.batch_norm(outputs) # adding batch normalization
         outputs_resized = outputs.view(x.size(0), -1, self.dim_caps) # x.size(0) is the batch size
         # -1 tells pytorch to automatically infer this dimension based on the remaining dimensions
         return squash(outputs_resized), outputs

@@ -65,7 +65,11 @@ def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class
                                         num_ord_classes=num_ord_classes,
                                         device=device,arguments=arguments)
 
-        loss.backward()
+        loss.backward(retain_graph=True)
+        for name, param in trainmodel.named_parameters():
+            if param.grad is None:
+                print(f"WARNING: Parameter '{name}' is not contributing to loss and has no gradients!")
+
         optim.step()
         optim.zero_grad()
         train_loss_total += loss.item()* x.size(0)
@@ -104,6 +108,8 @@ def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class
     all_true_attr = np.concatenate(all_true_attr)
     all_true_masks = np.concatenate(all_true_masks)
     all_pred_masks = np.concatenate(all_pred_masks)
+    # print("all_true_masks after concatenating", all_true_masks.shape)
+    # print("all_pred_masks after concatenating", all_pred_masks.shape)
     # print counts of all_pred_mal and all_true_mal per class
     print("Counts of all_true_mal per class: ", np.unique(all_true_mal, return_counts=True))
     print("Counts of all_pred_mal per class: ", np.unique(all_pred_mal, return_counts=True))

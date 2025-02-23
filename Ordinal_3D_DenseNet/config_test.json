@@ -1,0 +1,21 @@
+{
+    "gpu_device": "cuda:0",
+    "number_ord_classes": 3,
+    "epochs": 100,
+    "batch_size": 128,
+    "lr": 0.00001,
+    "lam_attr": 3,
+    "routings": 2,
+    "shareAttrLabels": 1.0,
+    "crop_size": 32,
+    "train": false,
+    "test": false,
+    "test_ext": true,
+    "model_name": "Model16febB128_DenseNetCyclicLR_AdamW_BetaCrossEntropyLosseta05_split1",
+    "out_dim_caps": 16,
+    "path_to_save_outputs": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/ThreeDProtoCaps/DenseNet121",
+    "path_to_save_dataset": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/ThreeDProtoCaps/Datasets/LIDC-IDRI",
+    "name_output_file": "Test_LungAmbition_noFalsePos_Run18febB128_DenseNetCyclicLR_AdamW_BetaCrossEntropyLosseta05_split1.txt",
+    "margin_too_big_size": 0,
+    "splitnumber": 1
+}

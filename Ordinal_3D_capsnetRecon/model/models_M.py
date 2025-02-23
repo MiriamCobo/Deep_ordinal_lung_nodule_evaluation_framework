@@ -43,38 +43,40 @@ class SimplerThreeDCapsNet(nn.Module):
         # output shape is (B, out_num_caps, out_dim_caps), i.e., (B, 8, 16)
         # Decoder network. Check https://github.com/VinAIResearch/3D-UCaps for a 3D capsnet for segmentation
         # input (B, 32, 8, 8, 8)
-        self.bottleneck = nn.Sequential( # this will apply standard convolution to capsules, considering the output of PrimaryCapsule
-            nn.Conv3d(32, 64, kernel_size=3, padding=1),
+        self.up1 = nn.Sequential(
+            nn.ConvTranspose3d(32, 32, kernel_size=5, stride=2, padding=2, output_padding=1),  # (B, 32, 8, 8, 8) → (B, 32, 16, 16, 16)
             nn.ReLU(inplace=True),
-            nn.BatchNorm3d(64),
-            nn.Conv3d(64, 64, kernel_size=3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.BatchNorm3d(64),
-        )  # Output: (B, 64, 8, 8, 8)
+            nn.BatchNorm3d(32)
+        )
 
-        # Decoder (Upsampling Path)
-        self.up1 = nn.ConvTranspose3d(64, 32, kernel_size=3, stride=2, padding=1)  # (B, 32, 24, 24, 24)
-        self.dec1 = nn.Sequential( # with the skip connection feature maps increase from 32 to 64
-            nn.Conv3d(64, 32, kernel_size=3, padding=1),
+        self.dec1 = nn.Sequential(
+            nn.Conv3d(32, 32, kernel_size=3, padding=1),
             nn.ReLU(inplace=True),
             nn.BatchNorm3d(32),
             nn.Conv3d(32, 32, kernel_size=3, padding=1),
             nn.ReLU(inplace=True),
-            nn.BatchNorm3d(32),
-        )  # Output: (B, 32, 24, 24, 24)
+            nn.BatchNorm3d(32)
+        )  # Output: (B, 32, 16, 16, 16)
 
-        self.up2 = nn.ConvTranspose3d(32, 16, kernel_size=2, stride=2)  # Upsample to (32,32,32)
+        # Second Upsample Block (16 → 32)
+        self.up2 = nn.Sequential(
+            nn.ConvTranspose3d(32, 32, kernel_size=5, stride=2, padding=2, output_padding=1)  # (B, 32, 16, 16, 16) → (B, 32, 32, 32, 32)
+        )
+
         self.dec2 = nn.Sequential(
-            nn.Conv3d(16, 16, kernel_size=3, padding=1),
+            nn.Conv3d(32, 32, kernel_size=3, padding=1),  # (B, 32, 32, 32, 32) → (B, 32, 32, 32, 32)
+            nn.ReLU(inplace=True),
+            nn.BatchNorm3d(32),
+            nn.Conv3d(32, 16, kernel_size=3, padding=1),  # (B, 32, 32, 32, 32) → (B, 16, 32, 32, 32)
             nn.ReLU(inplace=True),
             nn.BatchNorm3d(16)
-        )  # Output: (B, 16, 32, 32, 32)
+        )
 
-        # Final Output Layer (Binary Segmentation)
-        self.out_conv =nn.Sequential(
-            nn.Conv3d(16, 1, kernel_size=1),
+        # Final Output Layer
+        self.out_conv = nn.Sequential(
+            nn.Conv3d(16, 1, kernel_size=1),  # (B, 16, 32, 32, 32) → (B, 1, 32, 32, 32)
             nn.Sigmoid()
-        ) 
+        )
 
         # Prediction layers
         self.predOutLayers = nn.Sequential(
@@ -133,13 +135,15 @@ class SimplerThreeDCapsNet(nn.Module):
         pred_attr = torch.cat((capsout0, capsout1, capsout2, capsout3, capsout4, capsout5, capsout6, capsout7), dim=1)
 
         # reconstruction
-        x2 = self.bottleneck(x_dec) # (B, 64, 8, 8, 8)
-        x2 = self.up1(x2) # (B, 64, 8, 8, 8) → (B, 32, 24, 24, 24)
-        merge1 = torch.cat([x2, x_init], dim=1)
-        x2 = self.dec1(merge1) # (B, 32, 24, 24, 24)
+        x2 = self.up1(x_dec) # (B, 32, 24, 24, 24)
+        # print("x2 size after up1", x2.size())
+        x2 = self.dec1(x2)
+        # print("x2 size after dec1", x2.size())
         x2 = self.up2(x2)
+        # print("x2 size after up2", x2.size())
         x2 = self.dec2(x2)
         reconstruction = self.out_conv(x2)
+        # print("reconstruction size", reconstruction.size())
 
         # prediction out
         pred = self.predOutLayers(x1)

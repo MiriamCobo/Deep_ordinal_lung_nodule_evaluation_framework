@@ -10,7 +10,7 @@ from matplotlib import pyplot as plt
 import numpy as np
 from sklearn.metrics import confusion_matrix
 from torchmetrics import Dice
-from model.metrics import calculate_metrics
+from model.metrics import calculate_metrics, calculate_dice_score
 from model.loss_M import total_loss
 import pandas as pd
 from sklearn.metrics import confusion_matrix, accuracy_score, balanced_accuracy_score, precision_score, recall_score, f1_score
@@ -41,6 +41,8 @@ def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_cl
     all_true_mal = []
     all_true_masks = []
     all_pred_masks = []    
+    all_pred_attr = []
+    all_true_attr = []
 
     with torch.no_grad():
         for x, y_mask, y_attributes, y_mal, sampleID in data_loader:
@@ -56,7 +58,7 @@ def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_cl
                                         x=y_mask, x_recon=x_recon, lam_recon=lam_recon,
                                         attr_gt=y_attributes,attr_pred=pred_attr,
                                         lam_attr=lam_attr,sample_id=sampleID,
-                                        idx_with_attri=idx_with_attri,
+                                        idx_with_attri=sampleID,
                                         ord_weights=class_weights,
                                         num_ord_classes=num_ord_classes,
                                         device=device,arguments=arguments)
@@ -86,7 +88,7 @@ def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_cl
     test_loss_pred /= len(data_loader.dataset)
     test_loss_attr /= len(data_loader.dataset)
     test_loss_recon /= len(data_loader.dataset)
-    all_train_loss = {'total': test_loss_total, 'pred': test_loss_pred, 'attr': test_loss_attr, 'recon': test_loss_recon}
+    all_test_loss = {'total': test_loss_total, 'pred': test_loss_pred, 'attr': test_loss_attr, 'recon': test_loss_recon}
     # Concatenate all predictions and ground truths
     all_pred_mal = np.concatenate(all_pred_mal)
     all_true_mal = np.concatenate(all_true_mal)
@@ -313,7 +315,7 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_c
 
     # Save the plot
     plt.savefig(path_to_save_figs)
-    return test_loss_total, usual_metrics_mal, correct_att_within1 / len(data_loader.dataset), correct_att / len(data_loader.dataset), \
+    return all_test_loss, usual_metrics_mal, correct_att_within1 / len(data_loader.dataset), correct_att / len(data_loader.dataset), \
         results_1, results_c_a, results_a_a
 
 def filter_and_count_classes(y_true, y_pred):
@@ -361,16 +363,18 @@ def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, n
     all_true_attr = []
     all_id_patient = []
     all_segment_path = []
+    all_true_masks = []
+    all_pred_masks = []
 
     with torch.no_grad():
         for batch in data_loader:
             x = batch["image"].to(device, dtype=torch.float)
-            # y_mask = batch["seg"].to(device, dtype=torch.float)
+            y_mask = batch["seg"].to(device, dtype=torch.float)
             y_mal=batch["mal"]
             sampleID=batch["id"]
             all_id_patient.extend(batch["id"])
             all_segment_path.extend(batch["seg_path"])
-            pred_mal, pred_attr = testmodel(x)
+            pred_mal, pred_attr, x_recon = testmodel(x)
             pred_mal = pred_mal.squeeze(dim=-1)
             pred_mal_ord=np.argmax(pred_mal.cpu().detach().numpy(), axis=1)
             pred_attr[:, [0, 3, 4, 5, 6, 7]] *= 4
@@ -381,6 +385,8 @@ def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, n
             ### append to pred_label and gold_label
             all_pred_mal.extend(pred_mal_ord)
             all_true_mal.extend(y_mal.numpy())
+            all_true_masks.append(y_mask.cpu().detach().numpy())
+            all_pred_masks.append(x_recon.cpu().detach().numpy())
     print("all_pred_mal", all_pred_mal)
     print("all_true_mal", all_true_mal)
     # convert to np array
@@ -491,5 +497,10 @@ def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, n
 
     # Save the plot
     plt.savefig(path_to_save_figs)
+
+    all_true_masks = np.concatenate(all_true_masks)
+    all_pred_masks = np.concatenate(all_pred_masks)
+    dice_score = calculate_dice_score(all_true_masks=all_true_masks, all_pred_masks=all_pred_masks)
+    print("Test dice score reconstruction:", dice_score)
 
     return usual_metrics_mal, results_1, results_c_a, results_a_a

@@ -4,6 +4,7 @@ from sklearn.metrics import accuracy_score, balanced_accuracy_score, mean_absolu
 from model.imbalanced_ordinal_metric import imbalanced_ordinal_classification_index, uoc_index
 from monai.metrics import DiceMetric
 from monai.transforms import AsDiscrete
+import torch
 
 def calculate_f_beta_ma(y_true_classes, y_pred_classes, beta_pre, beta_rec):
     """
@@ -151,6 +152,8 @@ def calculate_dice_score(all_true_masks, all_pred_masks):
         all_true_masks = torch.stack(all_true_masks)
     if isinstance(all_pred_masks, list):
         all_pred_masks = torch.stack(all_pred_masks)
+    all_true_masks = torch.tensor(np.array(all_true_masks), dtype=torch.float32)
+    all_pred_masks = torch.tensor(np.array(all_pred_masks), dtype=torch.float32)
 
     # Ensure both tensors have the same shape
     assert all_true_masks.shape == all_pred_masks.shape, "Shape mismatch between true and predicted masks"
@@ -169,4 +172,4 @@ def calculate_dice_score(all_true_masks, all_pred_masks):
     # Reset to avoid memory issues in MONAI
     dice_metric.reset()
 
-    return dsc
+    return dsc.item()

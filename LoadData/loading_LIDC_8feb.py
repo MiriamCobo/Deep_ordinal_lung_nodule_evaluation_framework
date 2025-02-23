@@ -13,6 +13,7 @@ import os
 import torch
 import gc
 from torch.utils.data import Dataset, DataLoader
+import torchvision.transforms as transforms
 
 def train_test_val_split_data():
     # dataframes to store data
@@ -584,6 +585,17 @@ def load_h5_data(filepath, normalize_labels_func):
     """
     dataset = HDF5Dataset(filepath, normalize_labels_func)
     return dataset, dataset.attr_label_names
+
+class SmallAugmentations:
+    def __init__(self):
+        self.transform = transforms.Compose([
+            transforms.RandomAffine(degrees=5),  # Small rotation
+            transforms.ColorJitter(brightness=0.05, contrast=0.05),  # Slight brightness & contrast changes
+            # transforms.GaussianBlur(kernel_size=3, sigma=(0.1, 0.2)),  # Tiny blur to simulate noise
+        ])
+
+    def __call__(self, img):
+        return self.transform(img)
 
 # Load LIDC-IDRI Datasets
 def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber, margin_too_big_size, number_ord_classes, rank=None, num_replicas=1):

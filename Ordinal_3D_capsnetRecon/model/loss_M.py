@@ -32,7 +32,7 @@ def total_loss(y, y_pred, x, x_recon, lam_recon, attr_gt, attr_pred, lam_attr,
         L_attr += nn.MSELoss().to(device)(attr_pred[batchidx_with_attri, i], attr_gt[batchidx_with_attri, i])
 
     # reconstruction
-    L_recon = nn.MSELoss()(x_recon, x)
+    L_recon = nn.MSELoss()(x_recon, x) + nn.L1Loss()(x_recon, x)
 
     total_loss = L_pred + lam_attr * L_attr + lam_recon * L_recon
         

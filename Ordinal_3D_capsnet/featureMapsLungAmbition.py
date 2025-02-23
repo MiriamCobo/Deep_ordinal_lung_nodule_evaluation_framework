@@ -154,7 +154,7 @@ def visualize_umap(features_train, features_val, labels_train, labels_val, path_
     plt.ylabel("UMAP-2")
 
     # Save the plot
-    save_path = f"{path_to_save_outputs_umap}/UMAP_malignancy_LungAmbition.png"
+    save_path = f"{path_to_save_outputs_umap}/UMAP_malignancy_LungAmbition_excludingFP.png"
     plt.savefig(save_path)
     plt.close()
     print(f"UMAP plot saved at {save_path}")
@@ -181,7 +181,7 @@ def visualize_umap(features_train, features_val, labels_train, labels_val, path_
     plt.title("t-SNE Projection of Flattened Features (Validation Set)")
     plt.xlabel("t-SNE-1")
     plt.ylabel("t-SNE-2")
-    save_path_tsne = f"{path_to_save_outputs_umap}/tSNE_malignancy_LungAmbition.png"
+    save_path_tsne = f"{path_to_save_outputs_umap}/tSNE_malignancy_LungAmbition_excludingFP.png"
     plt.savefig(save_path_tsne)
     plt.close()
     print(f"t-SNE plot saved at {save_path_tsne}")
@@ -267,7 +267,7 @@ if __name__ == "__main__":
     # select only columns
     df_merged = df_merged[['ID_proteinData', 'Group', 'Stage_category', 'NRRD_File', 'SEG_Files', 'Cancer_Status', 'TimeYears_CT_blood']]
     # filter patients where Group is False_Positive
-    # df_merged = df_merged[df_merged['Group'] != 'False_Positive']
+    df_merged = df_merged[df_merged['Group'] != 'False_Positive']
     # if Cancer_Status is 1, then filer only if TimeYears_CT_blood is 0
     df_merged = df_merged[(df_merged['Cancer_Status'] == 0) | ((df_merged['Cancer_Status'] == 1) & (df_merged['TimeYears_CT_blood'] == 0))]
     # skip patients where SEG_Files is an empty listMalignancy
