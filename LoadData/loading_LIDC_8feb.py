@@ -447,7 +447,7 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, 
                                       "ordinal_malignancy":np.array(ordinal_malignancy_value), "id": np.array(global_id_0)})
                         if len(train_data) >= 10:
                             train_batch_index += 1
-                            save_to_h5(train_data, f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5", label_names_list)
+                            save_to_h5(train_data, f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes_{crop_size}crop.h5", label_names_list)
                             train_data.clear()
                             gc.collect()
                 else:
@@ -480,7 +480,7 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, 
                                     "ordinal_malignancy":np.array(ordinal_malignancy_value), "id": np.array(global_id_0)})
                         if len(val_data) >= 10:
                             val_batch_index += 1
-                            save_to_h5(val_data, f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5", label_names_list)
+                            save_to_h5(val_data, f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes_{crop_size}crop.h5", label_names_list)
                             val_data.clear()
                             gc.collect()
                     else:
@@ -495,17 +495,17 @@ def generate_dataset_train_test_val(path_to_save_files, splitnumber, crop_size, 
                             # print(f"Saved nodule with global_id_0 {global_id_0} in test_data")
                         if len(test_data) >= 10:
                             test_batch_index += 1
-                            save_to_h5(test_data, f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5", label_names_list)
+                            save_to_h5(test_data, f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes_{crop_size}crop.h5", label_names_list)
                             test_data.clear()
                             gc.collect()
                         
     # save to hdf5
     if train_data:
-        save_to_h5(train_data, f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5", label_names_list)
+        save_to_h5(train_data, f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes_{crop_size}crop.h5", label_names_list)
     if val_data:
-        save_to_h5(val_data, f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5", label_names_list)
+        save_to_h5(val_data, f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes_{crop_size}crop.h5", label_names_list)
     if test_data:
-        save_to_h5(test_data, f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5", label_names_list)
+        save_to_h5(test_data, f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes_{crop_size}crop.h5", label_names_list)
 
 def normalize_attribute_labels(labels):
     """
@@ -600,9 +600,9 @@ class SmallAugmentations:
 # Load LIDC-IDRI Datasets
 def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber, margin_too_big_size, number_ord_classes, rank=None, num_replicas=1):
     # Check if H5 files exist
-    train_path = f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5"
-    val_path = f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5"
-    test_path = f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5"
+    train_path = f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes_{resize_shape}crop.h5"
+    val_path = f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes_{resize_shape}crop.h5"
+    test_path = f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes_{resize_shape}crop.h5"
 
     if not (os.path.isfile(train_path) and os.path.isfile(val_path) and os.path.isfile(test_path)):
         print("Generating dataset...")

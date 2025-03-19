@@ -51,13 +51,9 @@ plt = visualize_binn(
 plt.title("Interpreted network")
 plt.savefig("/gpfs/projects/computacion/cobom/data/LungAmbition/Proteinas/Data_for_BINN_Diego/Reproduce_BINN_Diego")
 
-
-# ###
-
 # average_explanations = explainer.explain(
 #     dataloaders, nr_iterations=3, num_epochs=50, trainer=trainer
 # )
-
 
 # ###
 

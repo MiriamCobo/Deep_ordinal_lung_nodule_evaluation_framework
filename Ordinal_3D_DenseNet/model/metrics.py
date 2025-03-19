@@ -1,6 +1,6 @@
 import numpy as np
 import pandas as pd
-from sklearn.metrics import accuracy_score, balanced_accuracy_score, mean_absolute_error, cohen_kappa_score, recall_score, precision_score
+from sklearn.metrics import accuracy_score, balanced_accuracy_score, mean_absolute_error, cohen_kappa_score, recall_score, precision_score, root_mean_squared_error, confusion_matrix, f1_score
 from model.imbalanced_ordinal_metric import imbalanced_ordinal_classification_index, uoc_index
 
 
@@ -90,17 +90,18 @@ def calculate_metrics(y_true, y_pred, calculate_strategies=False):
         class_mapping = {0: 0, 1: 1, 2: 1, 3: 2}
         y_true_classes = np.vectorize(class_mapping.get)(y_true_classes)
         y_pred_classes = np.vectorize(class_mapping.get)(y_pred_classes)
-    # print(f"🔍 y_true_classes unique values: {np.unique(y_true_classes)}")
-    # print(f"🔍 y_pred_classes unique values: {np.unique(y_pred_classes)}")
+    # print(f"y_true_classes unique values: {np.unique(y_true_classes)}")
+    # print(f"y_pred_classes unique values: {np.unique(y_pred_classes)}")
 
     # Calculate metrics
     accuracy = accuracy_score(y_true_classes, y_pred_classes)
     balanced_accuracy = balanced_accuracy_score(y_true_classes, y_pred_classes)
     mae = mean_absolute_error(y_true_classes, y_pred_classes)
+    rmse = root_mean_squared_error(y_true_classes, y_pred_classes)
     # uoc_index
     uoc_index_values = uoc_index(y_true_classes, y_pred_classes)
     qwk = cohen_kappa_score(y_true_classes, y_pred_classes, weights="quadratic")
-    usual_metrics= {"accuracy": accuracy, "balanced_accuracy": balanced_accuracy, "mae": mae, "uoc_index": uoc_index_values, "qwk": qwk}
+    usual_metrics= {"accuracy": accuracy, "balanced_accuracy": balanced_accuracy, "mae": mae, "rmse": rmse, "uoc_index": uoc_index_values, "qwk": qwk}
     if calculate_strategies:
         # for clinical applicability calculate precision, recall
         # first all betas equal to 1
@@ -126,10 +127,15 @@ def calculate_binary_metrics(y_true, y_pred):
     # calculate metrics
     accuracy = accuracy_score(y_true, y_pred)
     balanced_accuracy = balanced_accuracy_score(y_true, y_pred)
-    sensitivity = recall_score(y_true, y_pred)
-    specificity = recall_score(y_true, y_pred, pos_label=0)
-    precision = precision_score(y_true, y_pred)
-    f1_score = 2 * (precision * sensitivity) / (precision + sensitivity)
+    sensitivity = recall_score(y_true, y_pred, average='binary')
+    # specificity = recall_score(y_true, y_pred, pos_label=0)
+    precision = precision_score(y_true, y_pred, average='binary')
+    f1_sc = f1_score(y_true, y_pred, average='binary')
+    # confussion matrix
+    tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
+    test_NPV=tn/(tn+fn)
+    test_specificity=tn/(tn+fp)
     # return results
-    results = {"accuracy": accuracy, "balanced_accuracy": balanced_accuracy, "sensitivity": sensitivity, "specificity": specificity, "precision": precision, "f1_score": f1_score}
+    results = {"accuracy": accuracy, "balanced_accuracy": balanced_accuracy, "sensitivity": sensitivity, "precision": precision, "f1_score": f1_sc,
+               "specificity": test_specificity, "NPV": test_NPV}
     return results
