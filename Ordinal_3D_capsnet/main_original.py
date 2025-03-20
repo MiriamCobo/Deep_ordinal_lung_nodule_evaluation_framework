@@ -229,7 +229,7 @@ if __name__ == "__main__":
                 epochs_no_improve = 0
                 best_epoch_val_bal_acc = epoch
                 print("New best val accuracy. Saving model")
-                torch.save(model, config_args.path_to_save_outputs + "/Model/" + config_args.model_name + ".pt")
+                torch.save(model, config_args.path_to_save_outputs + "/Model/" + config_args.model_name + "fold" + str(config_args.model_name) + ".pt")
             else:
                 epochs_no_improve += 1
                 if epochs_no_improve >= patience:
@@ -294,7 +294,7 @@ if __name__ == "__main__":
         ### LOAD test data from lungAmbition!
         if config_args.model_name == None:
             raise TypeError("Please specify the path to model by setting the parameter --model_name=\"name_model\"")
-        path_model = config_args.path_to_save_outputs + "/Model/" + config_args.model_name + ".pt"
+        path_model = config_args.path_to_save_outputs + "/Model/" + config_args.model_name + "fold" + str(config_args.model_name) + ".pt"
         model = torch.load(path_model)
         path_to_save_figs = config_args.path_to_save_outputs + "/Test/" + "ConfMatrix_TestLungAmbition_" + config_args.model_name
         test_loss_all, test_usual_metrics_mal, test_correct_att_within1_norm, test_correct_att_norm = test_lungAmbition(testmodel=model, 

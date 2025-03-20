@@ -291,7 +291,7 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_c
 
     # Save the plot
     plt.savefig(path_to_save_figs)
-    return test_loss_total, usual_metrics_mal, correct_att_within1 / len(data_loader.dataset), correct_att / len(data_loader.dataset), \
+    return all_test_loss, usual_metrics_mal, correct_att_within1 / len(data_loader.dataset), correct_att / len(data_loader.dataset), \
         results_1, results_c_a, results_a_a
 
 def filter_and_count_classes(y_true, y_pred):

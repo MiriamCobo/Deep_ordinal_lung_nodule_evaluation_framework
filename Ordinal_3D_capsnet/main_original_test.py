@@ -90,7 +90,7 @@ if __name__ == "__main__":
         np.random.seed(seed)
         logging.basicConfig(stream=sys.stdout, level=logging.INFO)
         resize_shape=(config_args.crop_size, config_args.crop_size, config_args.crop_size)
-        path_model = config_args.path_to_save_outputs + "/Model/" + config_args.model_name + ".pt"
+        path_model = config_args.path_to_save_outputs + "/Model/" + config_args.model_name + "fold" + str(config_args.model_name) + ".pt"
         checkpoint = torch.load(path_model, map_location=device)
         if isinstance(checkpoint, torch.nn.Module):
             print("Checkpoint contains a full model. Removing DDP wrapper if needed.")
@@ -179,7 +179,7 @@ if __name__ == "__main__":
         np.random.seed(seed)
         logging.basicConfig(stream=sys.stdout, level=logging.INFO)
         resize_shape=(config_args.crop_size, config_args.crop_size, config_args.crop_size)
-        path_model = config_args.path_to_save_outputs + "/Model/" + config_args.model_name + ".pt"
+        path_model = config_args.path_to_save_outputs + "/Model/" + config_args.model_name + "fold" + str(config_args.model_name) + ".pt"
         checkpoint = torch.load(path_model, map_location=device)
         if isinstance(checkpoint, torch.nn.Module):
             print("Checkpoint contains a full model. Removing DDP wrapper if needed.")

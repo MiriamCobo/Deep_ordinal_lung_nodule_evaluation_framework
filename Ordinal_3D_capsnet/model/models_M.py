@@ -28,16 +28,18 @@ class SimplerThreeDCapsNet(nn.Module):
         ## input size (32, 32, 32) -> output size (32, 28, 28, 28) (kernel 5 -> no learning)
         ### input size (32, 32, 32) -> output size (128, 24, 24, 24) (kernel 9)
         #### input size (32, 32, 32) -> output size (64, 24, 24, 24) (kernel 9)
+        # (64,54,54,54)
         # Layer 2: Conv3D layer with `squash` activation, then reshape to [None, num_caps, dim_caps]
-        self.primarycaps = PrimaryCapsule(32, 32, 8, kernel_size=9, stride=2, padding=0)
+        self.primarycaps = PrimaryCapsule(32, 16, 8, kernel_size=9, stride=2, padding=0)
         # basically this is a Conv3D with squash and reshaping the output
         # (B,32,22,22,22) then resizing to (B,42592,8)
         ## -> (64, 24, 24, 24) then resizing to (B, 110592, 8)
         ### (128,8,8,8) then resizing to (B, 8192, 8)
         #### (64,8,8,8) then resizing to (B, 4096, 8)
-
+        # (64,22,22,22) -> reshape 
+    
         # Layer 3: Capsule layer. Routing algorithm works here.
-        self.digitcaps = DenseCapsule(in_num_caps=2048, in_dim_caps=8,
+        self.digitcaps = DenseCapsule(in_num_caps=27648, in_dim_caps=8,
                                         out_num_caps=numcaps, out_dim_caps=out_dim_caps, device=self.device, routings=routings,
                                         activation_fn=activation_fn) # out_dim_caps is 16 in the original implementation
         # output shape is (B, out_num_caps, out_dim_caps), i.e., (B, 8, 16)
