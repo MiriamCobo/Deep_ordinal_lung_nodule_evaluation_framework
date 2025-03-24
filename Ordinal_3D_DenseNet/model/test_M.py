@@ -152,7 +152,7 @@ def test_lidc(testmodel, data_loader, class_weights, num_ord_classes, arguments,
 
     # Save the plot
     plt.savefig(path_to_save_figs)
-    return test_loss_total, usual_metrics_mal, \
+    return all_test_loss, usual_metrics_mal, \
         results_1, results_c_a, results_a_a
 
 def filter_and_count_classes(y_true, y_pred):
@@ -257,7 +257,7 @@ def test_lungAmbition(testmodel, data_loader, class_weights, num_ord_classes, ar
 
     # Print Metrics
     for metric, value in metrics.items():
-        print(f"{metric}: {value:.4f}")
+        print(f"{metric}: {value:.3f}")
 
     all_ids = np.array(all_id_patient)
     all_ids = np.squeeze(all_ids)
