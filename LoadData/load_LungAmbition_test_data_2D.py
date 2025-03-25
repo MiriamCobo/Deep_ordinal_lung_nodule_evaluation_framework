@@ -28,7 +28,7 @@ def scale_intensity_range(image, a_min, a_max, b_min, b_max, clip=True):
         image = np.clip(image, b_min, b_max)
     return image
 
-def compute_bounding_box(mask, margin=2):
+def compute_bounding_box(mask, margin=0):
     """
     Compute the bounding box around the segmentation mask with an optional margin.
 
@@ -50,7 +50,7 @@ def compute_bounding_box(mask, margin=2):
 
     return min_coords, max_coords
 
-def compute_cube_size(mask, margin_too_big_size=2):
+def compute_cube_size(mask, margin_too_big_size=0):
     """
     Computes the full bounding box dimensions of a 3D mask and ensures the cube includes the full nodule
     by adding the margin_too_big_size.
@@ -82,7 +82,7 @@ def compute_cube_size(mask, margin_too_big_size=2):
 
     return cube_size, min_coords, max_coords
 
-def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_size=2):
+def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_size=0):
     """
     Crops a region around the nodule from the given image and mask.
     The Z-dimension is preserved while cropping in Y and X.

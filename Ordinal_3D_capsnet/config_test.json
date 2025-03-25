@@ -1,8 +1,8 @@
 {
     "gpu_device": "cuda:0",
     "number_ord_classes": 3,
-    "epochs": 100,
-    "batch_size": 128,
+    "epochs": 200,
+    "batch_size": 256,
     "lr": 0.00001,
     "lam_attr": 3,
     "routings": 2,
@@ -11,11 +11,13 @@
     "train": false,
     "test": false,
     "test_ext": true,
-    "model_name": "Model16febB128_32ArchBN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1",
+    "model_name": "Model20marchB256_crop32Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1_val_pat20",
     "out_dim_caps": 16,
-    "path_to_save_outputs": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/ThreeDProtoCaps/32ArchBN2RoutCyclicLR_AdamW_BetaCEeta05_lambdaAttr3_3classes_valPat20",
-    "path_to_save_dataset": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/ThreeDProtoCaps/Datasets/LIDC-IDRI",
-    "name_output_file": "Test_LungAmbition_noFalsePos_Run17febB128_32ArchBN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1.txt",
+    "path_to_save_outputs": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3",
+    "path_to_folds": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/folds-def_3folds",
+    "n_folds": 3,
+    "path_to_save_dataset": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/ThreeDProtoCaps_crop32_untilFeb25/Datasets/LIDC-IDRI",
+    "name_output_file": "Test_LungAmbition_noFP_Run24marchB256_crop32Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1_val_pat20.txt",
     "margin_too_big_size": 0,
     "splitnumber": 1
 }

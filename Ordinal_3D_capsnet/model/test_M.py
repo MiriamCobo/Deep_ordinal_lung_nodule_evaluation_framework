@@ -320,7 +320,7 @@ def filter_and_count_classes(y_true, y_pred):
 
     return new_y_true, new_y_pred, count_class_3
 
-def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, num_ord_classes, arguments, lam_attr, device, path_to_save_figs, path_to_save_csvs):
+def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, num_ord_classes, arguments, lam_attr, device, path_to_save_figs, path_to_save_csvs, fold=None):
     """
     Test model in LungAmbition dataset
     :param testmodel: model to be tested
@@ -441,8 +441,11 @@ def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, n
     for at in range(num_attributes):
         attr_name = attr_label_names[at]  # Get the attribute name dynamically
         df[f"pred_{attr_name}"] = all_pred_attr[:, at]  # Predicted values
-
-    df.to_csv(path_to_save_csvs+".csv", index=False)
+    if fold is not None:
+        df[f"fold"] = fold
+        df.to_csv(path_to_save_csvs+"_fold"+ str(fold)+".csv", index=False)
+    else:
+        df.to_csv(path_to_save_csvs+"_all.csv", index=False)
 
     global_confusion_matrix = confusion_matrix(all_true_mal, all_pred_mal, labels=[0,1,2])
     # Create the plot
