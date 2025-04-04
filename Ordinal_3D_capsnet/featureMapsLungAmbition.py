@@ -130,8 +130,8 @@ def visualize_umap(features_train, features_val, labels_train, labels_val, path_
     labels_val = labels_val.squeeze()
     unique_classes = np.unique(labels_val)  # Get unique classes [0, 1, 2]
     print("Shape labels_val", labels_val.shape)
-    colors = ["blue", "red"]  # Define colors for each class
-    class_labels = ["Benign (0)", "Malignant (2)"]  # Label names
+    colors = ["green", "orange", "red"]  # Define colors for each class
+    class_labels = ["Benign (0)", "Indeterminate (1)", "Malignant (2)"]  # Label names
 
     # Create the plot
     plt.figure(figsize=(8, 6))
@@ -269,13 +269,32 @@ if __name__ == "__main__":
     # filter patients where Group is False_Positive
     df_merged = df_merged[df_merged['Group'] != 'False_Positive']
     # if Cancer_Status is 1, then filer only if TimeYears_CT_blood is 0
-    df_merged = df_merged[(df_merged['Cancer_Status'] == 0) | ((df_merged['Cancer_Status'] == 1) & (df_merged['TimeYears_CT_blood'] == 0))]
-    # skip patients where SEG_Files is an empty listMalignancy
-    df_merged = df_merged[df_merged['SEG_Files'].apply(lambda x: len(x) > 0)]
-    # define a new malignancy column, if Cancer_Status is 0, then malignancy is 0, else 2 according to proposed method
-    df_merged['Malignancy'] = df_merged['Cancer_Status'].apply(lambda x: 0 if x == 0 else 2)
-    print("Total number of malignancy labels:", df_merged.Malignancy.value_counts())
-    print(f"Total number of patients per Group to analyze: {df_merged.Group.value_counts()}")
+    keep_indeterminates=True # we consider indeterminates those diagnosed 1-3 years after the CT/blood collection
+    if keep_indeterminates:
+        df_merged = df_merged[
+            (df_merged['Cancer_Status'] == 0) |
+            ((df_merged['Cancer_Status'] == 1) & (df_merged['TimeYears_CT_blood'].isin([0, 1, 2, 3])))
+        ]
+        # Skip patients where SEG_Files is an empty list
+        df_merged = df_merged[df_merged['SEG_Files'].apply(lambda x: len(x) > 0)]
+        # Define the malignancy column based on refined conditions
+        df_merged['Malignancy'] = df_merged.apply(
+            lambda row: 0 if row['Cancer_Status'] == 0 
+            else 1 if row['TimeYears_CT_blood'] in [1, 2, 3] 
+            else 2,
+            axis=1
+        )
+        # Print stats
+        print("Total number of malignancy labels:", df_merged.Malignancy.value_counts())
+        print(f"Total number of patients per Group to analyze: {df_merged[['Group', 'TimeYears_CT_blood']].value_counts()}")
+    else:
+        df_merged = df_merged[(df_merged['Cancer_Status'] == 0) | ((df_merged['Cancer_Status'] == 1) & (df_merged['TimeYears_CT_blood'] == 0))]
+        # skip patients where SEG_Files is an empty listMalignancy
+        df_merged = df_merged[df_merged['SEG_Files'].apply(lambda x: len(x) > 0)]
+        # define a new malignancy column, if Cancer_Status is 0, then malignancy is 0, else 2 according to proposed method
+        df_merged['Malignancy'] = df_merged['Cancer_Status'].apply(lambda x: 0 if x == 0 else 2)
+        print("Total number of malignancy labels:", df_merged.Malignancy.value_counts())
+        print(f"Total number of patients per Group to analyze: {df_merged.Group.value_counts()}")
     test_loader = load_lungAmbition(df_merged, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
     
     features_val, labels_val = extract_features_lungAmb(model, test_loader, device)

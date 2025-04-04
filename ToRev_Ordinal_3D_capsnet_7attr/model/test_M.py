@@ -65,13 +65,13 @@ def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_cl
             all_pred_mal.append(pred_mal_ord)
             all_true_mal.append(y_mal.cpu().detach().numpy())
 
-            y_attributes[:, [0, 3, 4, 5, 6, 7]] *= 4
-            y_attributes[:, 1] *= 3
-            y_attributes[:, 2] *= 5
+            # y_attributes and pred_attr now have shape (batch_size, 7)
+            y_attributes[:, [0, 2, 3, 4, 5, 6]] *= 4  # same as [subtlety, sphericity, margin, lobulation, spiculation, texture]
+            y_attributes[:, 1] *= 5  # calcification (now index 1)
             y_attributes += 1
-            pred_attr[:, [0, 3, 4, 5, 6, 7]] *= 4
-            pred_attr[:, 1] *= 3
-            pred_attr[:, 2] *= 5
+
+            pred_attr[:, [0, 2, 3, 4, 5, 6]] *= 4
+            pred_attr[:, 1] *= 5
             pred_attr += 1
 
             all_pred_attr.append(pred_attr.cpu().detach().numpy())
@@ -95,14 +95,11 @@ def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_cl
     # accuracy for the attributes
     # a_labels: The valid discrete labels for each attribute:
     # Default: [1,2,3,4,5]
-    # Attribute 1: [1,2,3,4]
-    # Attribute 2: [1,2,3,4,5,6]
+    # Attribute 1: [1,2,3,4,5,6]
     for at in range(all_true_attr.shape[1]):
         a_labels = [1, 2, 3, 4, 5]
-        if num_attributes == 8:
+        if num_attributes == 7:
             if at == 1:
-                a_labels = [1, 2, 3, 4]
-            if at == 2:
                 a_labels = [1, 2, 3, 4, 5, 6]
         attr_confusion_matrix = confusion_matrix(
             np.rint(all_true_attr[:, at]),
@@ -166,13 +163,13 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_c
             all_true_mal.append(y_mal.cpu().detach().numpy())
             all_ids.append(sampleID)
 
-            y_attributes[:, [0, 3, 4, 5, 6, 7]] *= 4
-            y_attributes[:, 1] *= 3
-            y_attributes[:, 2] *= 5
+            # y_attributes and pred_attr now have shape (batch_size, 7)
+            y_attributes[:, [0, 2, 3, 4, 5, 6]] *= 4  # same as [subtlety, sphericity, margin, lobulation, spiculation, texture]
+            y_attributes[:, 1] *= 5  # calcification (now index 1)
             y_attributes += 1
-            pred_attr[:, [0, 3, 4, 5, 6, 7]] *= 4
-            pred_attr[:, 1] *= 3
-            pred_attr[:, 2] *= 5
+
+            pred_attr[:, [0, 2, 3, 4, 5, 6]] *= 4
+            pred_attr[:, 1] *= 5
             pred_attr += 1
 
             all_pred_attr.append(pred_attr.cpu().detach().numpy())
@@ -240,14 +237,11 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_c
     # accuracy for the attributes
     # a_labels: The valid discrete labels for each attribute:
     # Default: [1,2,3,4,5]
-    # Attribute 1: [1,2,3,4]
-    # Attribute 2: [1,2,3,4,5,6]
+    # Attribute 1: [1,2,3,4,5,6]
     for at in range(all_true_attr.shape[1]):
         a_labels = [1, 2, 3, 4, 5]
-        if num_attributes == 8:
+        if num_attributes == 7:
             if at == 1:
-                a_labels = [1, 2, 3, 4]
-            if at == 2:
                 a_labels = [1, 2, 3, 4, 5, 6]
         attr_confusion_matrix = confusion_matrix(
             np.rint(all_true_attr[:, at]),
@@ -351,9 +345,9 @@ def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, n
             pred_mal, pred_attr = testmodel(x)
             pred_mal = pred_mal.squeeze(dim=-1)
             pred_mal_ord=np.argmax(pred_mal.cpu().detach().numpy(), axis=1)
-            pred_attr[:, [0, 3, 4, 5, 6, 7]] *= 4
-            pred_attr[:, 1] *= 3
-            pred_attr[:, 2] *= 5
+            # pred_attr now have shape (batch_size, 7)
+            pred_attr[:, [0, 2, 3, 4, 5, 6]] *= 4
+            pred_attr[:, 1] *= 5
             pred_attr += 1
             all_pred_attr.append(pred_attr.cpu().detach().numpy())
             ### append to pred_label and gold_label

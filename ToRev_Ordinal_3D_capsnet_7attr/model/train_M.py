@@ -73,13 +73,13 @@ def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class
         # print("all_true_mal", all_true_mal)
         # Each attribute's values are rescaled and shifted (+1)
         # this can be improved!!!
-        y_attributes[:, [0, 3, 4, 5, 6, 7]] *= 4
-        y_attributes[:, 1] *= 3
-        y_attributes[:, 2] *= 5
+        # y_attributes and pred_attr now have shape (batch_size, 7)
+        y_attributes[:, [0, 2, 3, 4, 5, 6]] *= 4  # same as [subtlety, sphericity, margin, lobulation, spiculation, texture]
+        y_attributes[:, 1] *= 5  # calcification (now index 1)
         y_attributes += 1
-        pred_attr[:, [0, 3, 4, 5, 6, 7]] *= 4
-        pred_attr[:, 1] *= 3
-        pred_attr[:, 2] *= 5
+
+        pred_attr[:, [0, 2, 3, 4, 5, 6]] *= 4
+        pred_attr[:, 1] *= 5
         pred_attr += 1
         all_pred_attr.append(pred_attr.cpu().detach().numpy())
         all_true_attr.append(y_attributes.cpu().detach().numpy())
@@ -102,14 +102,11 @@ def train_model(trainmodel, data_loader, arguments, optim, idx_with_attri, class
     # accuracy for the attributes
     # a_labels: The valid discrete labels for each attribute:
     # Default: [1,2,3,4,5]
-    # Attribute 1: [1,2,3,4]
-    # Attribute 2: [1,2,3,4,5,6]
+    # Attribute 1: [1,2,3,4,5,6]
     for at in range(all_true_attr.shape[1]):
         a_labels = [1, 2, 3, 4, 5]
-        if num_attributes == 8:
+        if num_attributes == 7:
             if at == 1:
-                a_labels = [1, 2, 3, 4]
-            if at == 2:
                 a_labels = [1, 2, 3, 4, 5, 6]
         attr_confusion_matrix = confusion_matrix(
             np.rint(all_true_attr[:, at]),
