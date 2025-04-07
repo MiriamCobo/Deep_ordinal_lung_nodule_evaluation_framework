@@ -145,12 +145,12 @@ if __name__ == "__main__":
         print(f"Test Mean Absolute Error {test_usual_metrics_mal['mae']:.3f}, UOC Index {test_usual_metrics_mal['uoc_index']:.3f}, QWK {test_usual_metrics_mal['qwk']:.3f}")
     
     if config_args.test_ext:
-        train_loader, val_loader, test_loader, attr_label_names = load_lidc(batch_size=config_args.batch_size,
-                                                        resize_shape=config_args.crop_size,
-                                                        splitnumber=config_args.splitnumber,
-                                                        path_to_save_files=config_args.path_to_save_dataset,
-                                                        margin_too_big_size=config_args.margin_too_big_size, 
-                                                        number_ord_classes=config_args.number_ord_classes)
+        # train_loader, val_loader, test_loader, attr_label_names = load_lidc(batch_size=config_args.batch_size,
+        #                                                 resize_shape=config_args.crop_size,
+        #                                                 splitnumber=config_args.splitnumber,
+        #                                                 path_to_save_files=config_args.path_to_save_dataset,
+        #                                                 margin_too_big_size=config_args.margin_too_big_size, 
+        #                                                 number_ord_classes=config_args.number_ord_classes)
         if config_args.model_name == None:
             raise TypeError("Please specify the path to model by setting the parameter --model_name=\"name_model\"")
         dist.init_process_group(backend='nccl')
@@ -210,14 +210,32 @@ if __name__ == "__main__":
         df_merged = df_merged[['ID_proteinData', 'Group', 'Stage_category', 'NRRD_File', 'SEG_Files', 'Cancer_Status', 'TimeYears_CT_blood']]
         # filter patients where Group is False_Positive
         df_merged = df_merged[df_merged['Group'] != 'False_Positive']
-        # if Cancer_Status is 1, then filer only if TimeYears_CT_blood is 0
-        df_merged = df_merged[(df_merged['Cancer_Status'] == 0) | ((df_merged['Cancer_Status'] == 1) & (df_merged['TimeYears_CT_blood'] == 0))]
-        # skip patients where SEG_Files is an empty listMalignancy
-        df_merged = df_merged[df_merged['SEG_Files'].apply(lambda x: len(x) > 0)]
-        # define a new malignancy column, if Cancer_Status is 0, then malignancy is 0, else 2 according to proposed method
-        df_merged['Malignancy'] = df_merged['Cancer_Status'].apply(lambda x: 0 if x == 0 else 2)
-        print("Total number of malignancy labels:", df_merged.Malignancy.value_counts())
-        print(f"Total number of patients per Group to analyze: {df_merged.Group.value_counts()}")
+        keep_indeterminates=True # we consider indeterminates those diagnosed 1-3 years after the CT/blood collection
+        if keep_indeterminates:
+            df_merged = df_merged[
+                (df_merged['Cancer_Status'] == 0) |
+                ((df_merged['Cancer_Status'] == 1) & (df_merged['TimeYears_CT_blood'].isin([0, 1, 2, 3])))
+            ]
+            # Skip patients where SEG_Files is an empty list
+            df_merged = df_merged[df_merged['SEG_Files'].apply(lambda x: len(x) > 0)]
+            # Define the malignancy column based on refined conditions
+            df_merged['Malignancy'] = df_merged.apply(
+                lambda row: 0 if row['Cancer_Status'] == 0 
+                else 1 if row['TimeYears_CT_blood'] in [1, 2, 3] 
+                else 2,
+                axis=1
+            )
+            # Print stats
+            print("Total number of malignancy labels:", df_merged.Malignancy.value_counts())
+            print(f"Total number of patients per Group to analyze: {df_merged[['Group', 'TimeYears_CT_blood']].value_counts()}")
+        else:
+            df_merged = df_merged[(df_merged['Cancer_Status'] == 0) | ((df_merged['Cancer_Status'] == 1) & (df_merged['TimeYears_CT_blood'] == 0))]
+            # skip patients where SEG_Files is an empty listMalignancy
+            df_merged = df_merged[df_merged['SEG_Files'].apply(lambda x: len(x) > 0)]
+            # define a new malignancy column, if Cancer_Status is 0, then malignancy is 0, else 2 according to proposed method
+            df_merged['Malignancy'] = df_merged['Cancer_Status'].apply(lambda x: 0 if x == 0 else 2)
+            print("Total number of malignancy labels:", df_merged.Malignancy.value_counts())
+            print(f"Total number of patients per Group to analyze: {df_merged.Group.value_counts()}")
         test_loader = load_lungAmbition(df_merged, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
         path_to_save_figs = config_args.path_to_save_outputs + "/Test/" + "ConfMatrix_TestLungAmbition_" + config_args.model_name
         path_to_save_csvs = config_args.path_to_save_outputs + "/Test/" + "TestResultsLungAmbition_" + config_args.model_name

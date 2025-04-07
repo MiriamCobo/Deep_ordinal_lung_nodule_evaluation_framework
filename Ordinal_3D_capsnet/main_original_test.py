@@ -206,25 +206,47 @@ if __name__ == "__main__":
         ### LOAD test data from lungAmbition!
         df_merged = pd.read_csv('/gpfs/projects/computacion/cobom/data/LungAmbition/Excels_merged/LungAmbitionMergedAllGroupUpdated3mar2025.csv')
         #### seguir revisando aqui!!!!
-        df_merged = df_merged[df_merged['GroupUpdated'].isin(['Lung_Cancer', 'Benign_Nodules'])]##, 'False_Positive'])] ignore FP for now
-        df_merged = df_merged[['ID_proteinData', 'Group', 'Stage_category', 'NRRD_File', 'SEG_Files', 'Cancer_Status', 'TimeYears_CT_blood']]
+        df_merged = df_merged[['ID_proteinData', 'Group', 'GroupUpdated', 'Stage_category', 'NRRD_File', 'SEG_Files', 'Cancer_Status', 'TimeYears_CT_blood']]
         df_merged['SEG_Files'] = df_merged['SEG_Files'].apply(ast.literal_eval)
-        # skip patients where SEG_Files is an empty listMalignancy
-        df_merged = df_merged[df_merged['SEG_Files'].apply(lambda x: len(x) > 0)]
-        # define a new malignancy column, if Cancer_Status is 0, then malignancy is 0, else 2 according to proposed method
-        df_merged['Malignancy'] = df_merged['Cancer_Status'].apply(lambda x: 0 if x == 0 else 2)
-        print("Total number of malignancy labels:", df_merged.Malignancy.value_counts())
-        print(f"Total number of patients per Group to analyze: {df_merged.Group.value_counts()}")
+        keep_indeterminates=True # we consider indeterminates those diagnosed 1-3 years after the CT/blood collection
+        if keep_indeterminates:
+            df_merged = df_merged[df_merged['GroupUpdated'].isin(['Lung_Cancer', 'Benign_Nodules', 'IndeterminatePreLungCancer'])]##, 'False_Positive'])] ignore FP for now
+            df_merged = df_merged[
+                (df_merged['Cancer_Status'] == 0) |
+                ((df_merged['Cancer_Status'] == 1) & (df_merged['TimeYears_CT_blood'].isin([0, 1, 2, 3])))
+            ]
+            # Skip patients where SEG_Files is an empty list
+            df_merged = df_merged[df_merged['SEG_Files'].apply(lambda x: len(x) > 0)]
+            # Define the malignancy column based on refined conditions
+            df_merged['Malignancy'] = df_merged.apply(
+                lambda row: 0 if row['Cancer_Status'] == 0 
+                else 1 if row['TimeYears_CT_blood'] in [1, 2, 3] 
+                else 2,
+                axis=1
+            )
+            # Print stats
+            print("Total number of malignancy labels:", df_merged.Malignancy.value_counts())
+            print(f"Total number of patients per Group to analyze: {df_merged[['Group', 'TimeYears_CT_blood']].value_counts()}")
+        else:
+            df_merged = df_merged[df_merged['GroupUpdated'].isin(['Lung_Cancer', 'Benign_Nodules'])]##, 'False_Positive'])] ignore FP for now
+            df_merged = df_merged[(df_merged['Cancer_Status'] == 0) | ((df_merged['Cancer_Status'] == 1) & (df_merged['TimeYears_CT_blood'] == 0))]
+            # skip patients where SEG_Files is an empty listMalignancy
+            df_merged = df_merged[df_merged['SEG_Files'].apply(lambda x: len(x) > 0)]
+            # define a new malignancy column, if Cancer_Status is 0, then malignancy is 0, else 2 according to proposed method
+            df_merged['Malignancy'] = df_merged['Cancer_Status'].apply(lambda x: 0 if x == 0 else 2)
+            print("Total number of malignancy labels:", df_merged.Malignancy.value_counts())
+            print(f"Total number of patients per Group to analyze: {df_merged.Group.value_counts()}")
         path_to_folds_csv = config_args.path_to_folds
         n_folds = config_args.n_folds
         # Create an empty list to save metrics
         metrics_list = []
-        for fold_i in range(0, n_folds):
+        for fold_i in range(0, 1): ### revise!!
             print("Computing fold:", fold_i)
-            fold_data = pd.read_csv(os.path.join(path_to_folds_csv, f'id2splitfold_{fold_i}.csv'))
-            test_index = fold_data[fold_data['split'] == 'test']['ID_proteinData']
-            test = df_merged.loc[df_merged['ID_proteinData'].isin(test_index)]
-            print("Test, total benign nodules", test[test['Malignancy'] == 0].shape[0], "lung cancer", test[test['Malignancy'] == 1].shape[0])
+            # fold_data = pd.read_csv(os.path.join(path_to_folds_csv, f'id2splitfold_{fold_i}.csv'))
+            # test_index = fold_data[fold_data['split'] == 'test']['ID_proteinData']
+            # test = df_merged.loc[df_merged['ID_proteinData'].isin(test_index)]
+            # print("Test, total benign nodules", test[test['Malignancy'] == 0].shape[0], "lung cancer", test[test['Malignancy'] == 1].shape[0])
+            # careful to correctly load the data write test instead of df_merged!! revise!!
             test_loader = load_lungAmbition(df_merged, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
             path_to_save_figs = config_args.path_to_save_outputs + "/Test/" + "ConfMatrix_TestLungAmbition_" + config_args.model_name
             path_to_save_csvs = config_args.path_to_save_outputs + "/Test/" + "TestResultsLungAmbition_" + config_args.model_name

@@ -571,6 +571,63 @@ class HDF5Dataset(Dataset):
             id_list
         )
 
+class HDF5Dataset2D(Dataset):
+    def __init__(self, filepath, normalize_labels_func):
+        self.filepath = filepath
+        self.normalize_labels_func = normalize_labels_func
+        self.slice_index_map = []  # List of (volume_idx, slice_idx)
+        # Open HDF5 file only to extract metadata
+        with h5py.File(filepath, "r") as h5f:
+            self.attr_label_names = [name.decode("utf-8") for name in h5f.attrs["label_names"]]
+            num_volumes = h5f["mask"].shape[0]
+
+            for volume_idx in range(num_volumes):
+                # Load full mask volume once: shape [X, Y, Z]
+                mask_volume = h5f["mask"][volume_idx]  # HDF5 dataset object
+
+                # Use numpy slicing only once
+                mask_np = np.array(mask_volume, copy=False)  # [X, Y, Z]
+
+                # Check each axial slice (along Z)
+                # count = 0
+                for z in range(mask_np.shape[2]):
+                    slice_mask = mask_np[:, :, z]  # [X, Y]
+                    if np.any(slice_mask > 0):  # If any non-zero value in slice
+                        self.slice_index_map.append((volume_idx, z))
+                        # count += 1
+                        # print(f"Found {count} slices for volume index {volume_idx} with shape {mask_np.shape}")
+
+    def __len__(self):
+        return len(self.slice_index_map)
+
+    def __getitem__(self, idx):
+        volume_idx, z_idx = self.slice_index_map[idx]
+
+        with h5py.File(self.filepath, "r") as h5f:
+            img_volume = np.array(h5f["img"][volume_idx], copy=False) # Shape: [X, Y, Z]
+            mask_volume = np.array(h5f["mask"][volume_idx], copy=False) # Shape: [X, Y, Z]
+
+            img_slice = img_volume[:, :, z_idx]     # [X, Y]
+            mask_slice = mask_volume[:, :, z_idx]   # [X, Y]
+
+            # These labels are shared across all slices of this volume
+            attr_labels = np.array(h5f["label"][volume_idx], copy=False)
+            mal_label = np.array(h5f["ordinal_malignancy"][volume_idx], copy=False)
+            volume_id = np.array(h5f["id"][volume_idx], copy=False)
+
+        # Add channel dim: [1, Y, X]
+        img_slice = np.expand_dims(img_slice, axis=0)
+        mask_slice = np.expand_dims(mask_slice, axis=0)
+
+        return (
+            torch.tensor(img_slice, dtype=torch.float32),
+            torch.tensor(mask_slice, dtype=torch.float32),
+            torch.tensor(self.normalize_labels_func(attr_labels), dtype=torch.float32),
+            torch.tensor(mal_label, dtype=torch.float32),
+            volume_id,  # same for all slices from this volume
+            z_idx  # slice index
+        )
+
 # Function to load HDF5 Data Efficiently (with original attr_label_names handling)
 def load_h5_data(filepath, normalize_labels_func):
     """
@@ -587,11 +644,11 @@ def load_h5_data(filepath, normalize_labels_func):
     return dataset, dataset.attr_label_names
 
 # Load LIDC-IDRI Datasets
-def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber, margin_too_big_size, number_ord_classes, rank=None, num_replicas=1):
+def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber, margin_too_big_size, number_ord_classes, rank=None, num_replicas=1, threeD=True):
     # Check if H5 files exist
-    train_path = f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes_{resize_shape}crop.h5"
-    val_path = f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes_{resize_shape}crop.h5"
-    test_path = f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes_{resize_shape}crop.h5"
+    train_path = f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5"
+    val_path = f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5"
+    test_path = f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5"
 
     if not (os.path.isfile(train_path) and os.path.isfile(val_path) and os.path.isfile(test_path)):
         print("Generating dataset...")
@@ -599,9 +656,9 @@ def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber, margin_
         print("Dataset generated.")
 
     # Load datasets and extract attr_label_names from train set (original code logic)
-    train_dataset, attr_label_names = load_h5_data(train_path, normalize_attribute_labels)
-    val_dataset, _ = load_h5_data(val_path, normalize_attribute_labels)
-    test_dataset, _ = load_h5_data(test_path, normalize_attribute_labels)
+    train_dataset, attr_label_names = load_h5_data(train_path, normalize_attribute_labels, threeD)
+    val_dataset, _ = load_h5_data(val_path, normalize_attribute_labels, threeD)
+    test_dataset, _ = load_h5_data(test_path, normalize_attribute_labels, threeD)
 
     # train_sampler = DistributedSampler(train_dataset)#, num_replicas=num_replicas, rank=rank)
     # val_sampler = DistributedSampler(val_dataset)#, num_replicas=num_replicas, rank=rank)
