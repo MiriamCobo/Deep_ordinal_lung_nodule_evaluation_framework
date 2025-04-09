@@ -624,12 +624,12 @@ class HDF5Dataset2D(Dataset):
             torch.tensor(mask_slice, dtype=torch.float32),
             torch.tensor(self.normalize_labels_func(attr_labels), dtype=torch.float32),
             torch.tensor(mal_label, dtype=torch.float32),
-            volume_id,  # same for all slices from this volume
-            z_idx  # slice index
+            volume_id#,  # same for all slices from this volume
+            # z_idx  # slice index
         )
 
 # Function to load HDF5 Data Efficiently (with original attr_label_names handling)
-def load_h5_data(filepath, normalize_labels_func):
+def load_h5_data(filepath, normalize_labels_func, threeD=True):
     """
     Load metadata from HDF5 without loading all data into memory.
 
@@ -640,15 +640,18 @@ def load_h5_data(filepath, normalize_labels_func):
     Returns:
     - HDF5Dataset instance and attr_label_names (handled exactly as in original code).
     """
-    dataset = HDF5Dataset(filepath, normalize_labels_func)
+    if threeD:
+        dataset = HDF5Dataset(filepath, normalize_labels_func)
+    else:
+        dataset = HDF5Dataset2D(filepath, normalize_labels_func)
     return dataset, dataset.attr_label_names
 
 # Load LIDC-IDRI Datasets
 def load_lidc(path_to_save_files, batch_size, resize_shape, splitnumber, margin_too_big_size, number_ord_classes, rank=None, num_replicas=1, threeD=True):
     # Check if H5 files exist
-    train_path = f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5"
-    val_path = f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5"
-    test_path = f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes.h5"
+    train_path = f"{path_to_save_files}/train_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes_{resize_shape}crop.h5"
+    val_path = f"{path_to_save_files}/val_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes_{resize_shape}crop.h5"
+    test_path = f"{path_to_save_files}/test_LIDC-IDRI_split{splitnumber}_{number_ord_classes}classes_{resize_shape}crop.h5"
 
     if not (os.path.isfile(train_path) and os.path.isfile(val_path) and os.path.isfile(test_path)):
         print("Generating dataset...")

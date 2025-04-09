@@ -1,0 +1,21 @@
+{
+    "gpu_device": "cuda:0",
+    "number_ord_classes": 3,
+    "epochs": 100,
+    "batch_size": 256,
+    "lr": 0.00001,
+    "lam_attr": 0,
+    "routings": 2,
+    "shareAttrLabels": 1.0,
+    "crop_size": 32,
+    "train": false,
+    "test": true,
+    "test_ext": false,
+    "model_name": "Model8april25B256_DenseNet2DCyclicLR_AdamW_BetaCrossEntropyLosseta05_split1",
+    "out_dim_caps": 16,
+    "path_to_save_outputs": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/BaselineDensetNet121_2D",
+    "path_to_save_dataset": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/ThreeDProtoCaps_crop32_untilFeb25/Datasets/LIDC-IDRI",
+    "name_output_file": "RunTest8april25B256_DenseNet2DCyclicLR_AdamW_BetaCrossEntropyLosseta05_split1.txt",
+    "margin_too_big_size": 0,
+    "splitnumber": 1
+}
