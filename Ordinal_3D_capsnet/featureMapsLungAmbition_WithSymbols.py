@@ -22,6 +22,8 @@ from sklearn.manifold import TSNE
 import ast
 from load_LungAmbition3D_test_data import load_lungAmbition
 from matplotlib.lines import Line2D
+import plotly.express as px
+import plotly.graph_objects as go
 
 torch.cuda.empty_cache()
 # print umap feature maps
@@ -160,16 +162,29 @@ def visualize_umap(features_train, features_val, labels_train, labels_val, pred_
     for i, sid in enumerate(ids_val):
         if labels_val[i] != pred_mal_val[i]:
             x, y = embedding_umap[i, 0], embedding_umap[i, 1]
-            dx, dy = 0.5, 0.5  # offset for label
+
+            # Alternate direction based on index
+            if i % 2 == 0:
+                dx, dy = 0.8, 0.8  # up-right
+            else:
+                dx, dy = -0.8, -0.8  # down-left
+
             plt.annotate(
                 str(sid),
                 xy=(x, y),
                 xytext=(x + dx, y + dy),
                 textcoords='data',
-                arrowprops=dict(arrowstyle="->", color="gray", lw=0.5),
-                fontsize=6,
+                arrowprops=dict(
+                    arrowstyle="->", 
+                    color="black", 
+                    lw=0.8,
+                    shrinkA=0,
+                    shrinkB=0,
+                ),
+                fontsize=7,
+                fontweight='bold',
                 color=colors[int(labels_val[i])],
-                alpha=0.9
+                alpha=0.95
             )
 
     # Legend
@@ -219,16 +234,28 @@ def visualize_umap(features_train, features_val, labels_train, labels_val, pred_
     for i, sid in enumerate(ids_val):
         if labels_val[i] != pred_mal_val[i]:
             x, y = embedding_tsne[i, 0], embedding_tsne[i, 1]
-            dx, dy = 0.3, 0.3
+
+            if i % 2 == 0:
+                dx, dy = 0.3, 0.3
+            else:
+                dx, dy = -0.3, -0.3
+
             plt.annotate(
                 str(sid),
                 xy=(x, y),
                 xytext=(x + dx, y + dy),
                 textcoords='data',
-                arrowprops=dict(arrowstyle="->", color="gray", lw=0.5),
-                fontsize=6,
+                arrowprops=dict(
+                    arrowstyle="->", 
+                    color="black", 
+                    lw=0.8,
+                    shrinkA=0,
+                    shrinkB=0,
+                ),
+                fontsize=7,
+                fontweight='bold',
                 color=colors[int(labels_val[i])],
-                alpha=0.9
+                alpha=0.95
             )
 
     plt.legend(handles=legend_elements, loc="best", title="Legend")
@@ -241,6 +268,69 @@ def visualize_umap(features_train, features_val, labels_train, labels_val, pred_
     print(f"t-SNE plot saved at {save_path_tsne}")
 
     return embedding_umap, embedding_tsne
+
+def plot_and_save_interactive_projection(embedding, labels, preds, ids, save_path_html, method_name="UMAP"):
+    # Mappings
+    color_map = {0: "green", 1: "orange", 2: "red"}
+    class_labels = {0: "Benign (0)", 1: "Indeterminate (1)", 2: "Malignant (2)"}
+    symbol_map = {0: "circle", 1: "square", 2: "x"}
+
+    # DataFrame
+    df = pd.DataFrame({
+        f"{method_name}_1": embedding[:, 0],
+        f"{method_name}_2": embedding[:, 1],
+        "True Label": labels,
+        "Predicted Label": preds,
+        "ID": ids
+    })
+
+    df["Correct"] = df["True Label"] == df["Predicted Label"]
+    df["True Class"] = df["True Label"].map(class_labels)
+    df["Color"] = df["True Label"].map(color_map)
+    df["Symbol"] = df["Predicted Label"].map(symbol_map)
+
+    # Base figure
+    fig = go.Figure()
+
+    # Plot real points
+    for true_label in sorted(df["True Label"].unique()):
+        for pred_label in sorted(df["Predicted Label"].unique()):
+            sub_df = df[(df["True Label"] == true_label) & (df["Predicted Label"] == pred_label)]
+            if sub_df.empty:
+                continue
+            fig.add_trace(go.Scatter(
+                x=sub_df[f"{method_name}_1"],
+                y=sub_df[f"{method_name}_2"],
+                mode='markers',
+                name=f"True: {class_labels[true_label]}<br>Pred: Class {pred_label}",
+                marker=dict(
+                    color=color_map[true_label],
+                    symbol=symbol_map[pred_label],
+                    size=6,
+                    line=dict(width=0.5, color="black")
+                ),
+                hovertemplate=(
+                    "<b>ID:</b> %{customdata[0]}<br>"
+                    f"<b>True:</b> {class_labels[true_label]}<br>"
+                    f"<b>Pred:</b> Class {pred_label}<br>"
+                    "<extra></extra>"
+                ),
+                customdata=sub_df[["ID"]],
+                showlegend=True
+            ))
+
+    fig.update_layout(
+        title=f"{method_name} Projection - Color: True Label, Shape: Prediction",
+        xaxis_title=f"{method_name}-1",
+        yaxis_title=f"{method_name}-2",
+        width=850,
+        height=750,
+        legend_title="True ↔ Pred",
+        legend=dict(itemsizing="constant")
+    )
+
+    fig.write_html(save_path_html)
+    print(f"Saved interactive {method_name} plot to: {save_path_html}")
 
 
 if __name__ == "__main__":
@@ -354,5 +444,25 @@ if __name__ == "__main__":
     
     features_val, labels_val, pred_mal_val, ids_val = extract_features_lungAmb(model, test_loader, device)
     features_train, labels_train, attr_labels_train = extract_features(model, train_loader, device)
-    umap_embedding = visualize_umap(features_train, features_val, labels_train, labels_val, pred_mal_val, ids_val, path_to_save_outputs_umap=config_args.path_to_save_outputs_umap)
+    umap_embedding, tsne_embedding = visualize_umap(features_train, features_val, labels_train, labels_val, pred_mal_val, ids_val, path_to_save_outputs_umap=config_args.path_to_save_outputs_umap)
+    # Save interactive UMAP
+    plot_and_save_interactive_projection(
+        umap_embedding,
+        labels_val,
+        pred_mal_val,
+        ids_val,
+        save_path_html=f"{config_args.path_to_save_outputs_umap}/UMAP_interactive.html",
+        method_name="UMAP"
+    )
+
+    # Save interactive t-SNE
+    plot_and_save_interactive_projection(
+        tsne_embedding,
+        labels_val,
+        pred_mal_val,
+        ids_val,
+        save_path_html=f"{config_args.path_to_save_outputs_umap}/tSNE_interactive.html",
+        method_name="t-SNE"
+    )
+
     dist.destroy_process_group()
