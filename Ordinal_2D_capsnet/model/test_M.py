@@ -44,7 +44,7 @@ def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_cl
     correct_att = torch.zeros((num_attributes,))
     with torch.no_grad():
         for x, y_mask, y_attributes, y_mal, sampleID in data_loader:
-            x, y_attributes, y_mal = x.to(device, dtype=torch.float), \
+            x, y_mask, y_attributes, y_mal = x.to(device, dtype=torch.float), y_mask.to(device, dtype=torch.float), \
             y_attributes.to(device, dtype=torch.float), y_mal.to(device, dtype=torch.int64)
 
             pred_mal, pred_attr, x_recon = testmodel(x)
@@ -153,7 +153,7 @@ def val_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_cl
     
     return all_test_loss, {"max_agg": metrics_max, "avg_agg": metrics_avg}, correct_att_within1 / len(data_loader.dataset), correct_att / len(data_loader.dataset)
 
-def test_lidc(testmodel, data_loader, class_weights, num_ord_classes, arguments, lam_attr, lam_recon, device, path_to_save_figs, path_to_save_csvs, best_aggregation_type="avg"):
+def test_lidc(testmodel, data_loader, class_weights, num_ord_classes, arguments, lam_attr, lam_recon, attr_label_names, device, path_to_save_figs, path_to_save_csvs, best_aggregation_type="avg"):
     """
     Test model
     :param testmodel: model to be tested

@@ -76,6 +76,9 @@ if __name__ == "__main__":
                                                       number_ord_classes=config_args.number_ord_classes,
                                                       threeD=False)
     print(f"Loaded LIDC data for fold {config_args.splitnumber}")
+    attr_label_names_privileged_info = ['subtlety', 'internalStructure', 'calcification', 'sphericity', 'margin', 'lobulation', 'spiculation', 'texture']
+    print("All attributes in dataset: " + str(attr_label_names))
+    print("Attributes used in privileged information: " + str(attr_label_names_privileged_info))
     first_item = next(iter(train_loader))
     numattributes=first_item[2].shape[1]
     # train_loader contains x, y_mask, y_attributes, y_mal, sampleID
@@ -127,7 +130,17 @@ if __name__ == "__main__":
         print("Training samples: " + str(len(train_loader.dataset)))
         print("Val samples: " + str(len(val_loader.dataset)))
         print("Test samples: " + str(len(test_loader.dataset)))
+        sample_ids = np.array([data[-1].item() if torch.is_tensor(data[-1]) else data[-1] for data in train_loader.dataset]).flatten()  # Extract sampleID directly from the dataset
+        print(f"sample_ids shape: {np.shape(sample_ids)}")
+        num_samples = int(config_args.shareAttrLabels * len(sample_ids))  # Number of samples to include
+        print("num_samples", num_samples)
         sys.stdout.flush()
+        train_samples_with_attrLabels_Loss = torch.tensor(np.random.choice(sample_ids, num_samples, replace=False), dtype=torch.long)
+        print(train_samples_with_attrLabels_Loss)
+        ### not all training samples are assumed to have attribute labels. 
+        ### By controlling config_args.shareAttrLabels, you can simulate scenarios where
+        ### only a subset of the dataset has attribute labels, mimicking a semi-supervised learning setup
+        print(str(len(train_samples_with_attrLabels_Loss)) + " samples are being considered of having attribute labels")
         best_val_bal_acc = 0.0
         best_epoch_val_bal_acc = 0
         datestr = str(datetime.datetime.now())
@@ -161,6 +174,7 @@ if __name__ == "__main__":
             print("Epoch " + str(epoch) + ' ' + '-' * 70)
             model, all_train_loss, usual_metrics_mal, correct_att_within1_norm, correct_att_norm = train_model( ### here Id return epoch metrics
                 model, train_loader, config_args, optim=optimizer,
+                idx_with_attri=train_samples_with_attrLabels_Loss, 
                 class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
                 lam_attr=config_args.lam_attr, lam_recon=config_args.lam_recon, device=device)
             print('Train total loss = %.3f, pred loss = %.3f, attribute loss = %.3f, reconstruction loss = %.3f' % (
@@ -172,7 +186,8 @@ if __name__ == "__main__":
             # careful because in training metrics are per slice and in val and test aggregated in 3D
             print("Validation")
             val_loss_all, val_metrics_dict, val_correct_att_within1_norm, val_correct_att_norm = val_lidc(testmodel=model, 
-                                             data_loader=val_loader, lam_attr=config_args.lam_attr, lam_recon=config_args.lam_recon
+                                             data_loader=val_loader, lam_attr=config_args.lam_attr, lam_recon=config_args.lam_recon,
+                                             attr_label_names = attr_label_names,
                                              arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
                                              device=device)
             print('Val total loss = %.3f, val pred loss = %.3f, val attribute loss = %.3f, val reconstruction loss = %.3f' % (
@@ -245,7 +260,7 @@ if __name__ == "__main__":
         path_to_save_figs = config_args.path_to_save_outputs + "/Figures/" + "training_val_metrics_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".png"
         all_epochs_metrics = all_epochs_metrics.apply(lambda col: col.apply(lambda x: x.detach().cpu().numpy() if hasattr(x, 'detach') else x)) # convert to numpy if there are pytorch tensors
         all_epochs_metrics.to_csv(config_args.path_to_save_outputs + "/Results/" + "training_val_metrics_lidc_" + str(config_args.splitnumber) + "_model_" + str(config_args.model_name) + ".csv", index=False)
-        plot_training_metrics(all_epochs_metrics, path_to_save_figs)
+        plot_training_metrics(all_epochs_metrics, path_to_save_figs, names_attributes=attr_label_names_privileged_info)
         plt.plot(lrs)
         plt.xlabel("Iterations")
         plt.ylabel("Learning Rate")
@@ -297,12 +312,13 @@ if __name__ == "__main__":
             )
             print(f"{class_weights_np=}")
             class_weights = torch.from_numpy(class_weights_np).float().to(device)
-            best_aggregation_type = "avg"
+            best_aggregation_type = "max"
 
         path_to_save_figs = config_args.path_to_save_outputs + "/Test/" + "ConfMatrix_TestLIDC_" + config_args.model_name
         path_to_save_csvs = config_args.path_to_save_outputs + "/Test/" + "TestResultsLIDC_" + config_args.model_name
         test_loss_all, test_usual_metrics_mal, test_correct_att_within1_norm, test_correct_att_norm, results_1, results_c_a, results_a_a = test_lidc(testmodel=model, 
-                                            data_loader=test_loader, lam_attr=config_args.lam_attr, lam_recon=config_args.lam_recon
+                                            data_loader=test_loader, lam_attr=config_args.lam_attr, lam_recon=config_args.lam_recon,
+                                            attr_label_names = attr_label_names,
                                             arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
                                             device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, best_aggregation_type=best_aggregation_type)
         # print test_usual_metrics_mal

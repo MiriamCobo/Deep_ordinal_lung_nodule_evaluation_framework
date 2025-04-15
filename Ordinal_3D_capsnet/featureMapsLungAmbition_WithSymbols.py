@@ -67,6 +67,50 @@ def extract_features(model, data_loader, device):
     print(f"Extracted Attribute Labels Shape: {attribute_labels.shape}")  # (num_samples, num_attributes)
     return features, labels, attribute_labels
 
+def extract_features_test_lidc(model, data_loader, device):
+    model.eval()
+    features = []
+    labels = []
+    attribute_labels = []
+    pred_mal = []
+    if hasattr(model, "module") and hasattr(model.module, "module"):
+        model_ref = model.module.module
+    elif hasattr(model, "module"):
+        model_ref = model.module
+    else:
+        model_ref = model  # No DDP wrapping
+    
+    with torch.no_grad():
+        for x, _, y_attributes, y_mal, _ in data_loader:  # Only extracting malignancy labels
+            x = x.to(device, dtype=torch.float)
+            y_mal = y_mal.to(device)
+
+            # Forward pass up to the Flatten layer
+            with torch.no_grad():
+                conv_out = model_ref.conv1(x)  # Apply first conv layers
+                primary_caps = model_ref.primarycaps(conv_out)  # Apply primary capsules
+                digit_caps = model_ref.digitcaps(primary_caps)  # Apply dense capsule layer
+                
+                # Extract from Flatten layer inside predOutLayers
+                flat_features = model_ref.predOutLayers[0](digit_caps)
+
+            features.append(flat_features.cpu().numpy())  # Move to CPU and store
+            labels.append(y_mal.cpu().numpy())  # Store labels
+            attribute_labels.append(y_attributes)  # Store attribute labels
+            out_mal, out_attr = model_ref(x)
+            out_mal = out_mal.squeeze(dim=-1)
+            pred_mal_ord = np.argmax(out_mal.cpu().detach().numpy(), axis=1)
+            pred_mal.append(pred_mal_ord)  # Store labels
+
+    features = np.concatenate(features, axis=0)
+    labels = np.concatenate(labels, axis=0)
+    attribute_labels = np.concatenate(attribute_labels, axis=0)
+    pred_mal = np.concatenate(pred_mal, axis=0)
+    
+    print(f"Extracted Features Shape: {features.shape}")  # Should be (num_samples, 128)
+    print(f"Extracted Attribute Labels Shape: {attribute_labels.shape}")  # (num_samples, num_attributes)
+    return features, labels, attribute_labels, pred_mal
+
 def extract_features_lungAmb(model, data_loader, device):
     model.eval()
     features = []
@@ -158,34 +202,34 @@ def visualize_umap(features_train, features_val, labels_train, labels_val, pred_
                 edgecolor='k',
                 linewidth=0.2
             )
-    # Add text labels for each point
-    for i, sid in enumerate(ids_val):
-        if labels_val[i] != pred_mal_val[i]:
-            x, y = embedding_umap[i, 0], embedding_umap[i, 1]
+    # # Add text labels for each point
+    # for i, sid in enumerate(ids_val):
+    #     if labels_val[i] != pred_mal_val[i]:
+    #         x, y = embedding_umap[i, 0], embedding_umap[i, 1]
 
-            # Alternate direction based on index
-            if i % 2 == 0:
-                dx, dy = 0.8, 0.8  # up-right
-            else:
-                dx, dy = -0.8, -0.8  # down-left
+    #         # Alternate direction based on index
+    #         if i % 2 == 0:
+    #             dx, dy = 0.8, 0.8  # up-right
+    #         else:
+    #             dx, dy = -0.8, -0.8  # down-left
 
-            plt.annotate(
-                str(sid),
-                xy=(x, y),
-                xytext=(x + dx, y + dy),
-                textcoords='data',
-                arrowprops=dict(
-                    arrowstyle="->", 
-                    color="black", 
-                    lw=0.8,
-                    shrinkA=0,
-                    shrinkB=0,
-                ),
-                fontsize=7,
-                fontweight='bold',
-                color=colors[int(labels_val[i])],
-                alpha=0.95
-            )
+    #         plt.annotate(
+    #             str(sid),
+    #             xy=(x, y),
+    #             xytext=(x + dx, y + dy),
+    #             textcoords='data',
+    #             arrowprops=dict(
+    #                 arrowstyle="->", 
+    #                 color="black", 
+    #                 lw=0.8,
+    #                 shrinkA=0,
+    #                 shrinkB=0,
+    #             ),
+    #             fontsize=7,
+    #             fontweight='bold',
+    #             color=colors[int(labels_val[i])],
+    #             alpha=0.95
+    #         )
 
     # Legend
     legend_elements = []
@@ -231,32 +275,32 @@ def visualize_umap(features_train, features_val, labels_train, labels_val, pred_
                 linewidth=0.2
             )
     # Add text labels for each point
-    for i, sid in enumerate(ids_val):
-        if labels_val[i] != pred_mal_val[i]:
-            x, y = embedding_tsne[i, 0], embedding_tsne[i, 1]
+    # for i, sid in enumerate(ids_val):
+    #     if labels_val[i] != pred_mal_val[i]:
+    #         x, y = embedding_tsne[i, 0], embedding_tsne[i, 1]
 
-            if i % 2 == 0:
-                dx, dy = 0.3, 0.3
-            else:
-                dx, dy = -0.3, -0.3
+    #         if i % 2 == 0:
+    #             dx, dy = 0.3, 0.3
+    #         else:
+    #             dx, dy = -0.3, -0.3
 
-            plt.annotate(
-                str(sid),
-                xy=(x, y),
-                xytext=(x + dx, y + dy),
-                textcoords='data',
-                arrowprops=dict(
-                    arrowstyle="->", 
-                    color="black", 
-                    lw=0.8,
-                    shrinkA=0,
-                    shrinkB=0,
-                ),
-                fontsize=7,
-                fontweight='bold',
-                color=colors[int(labels_val[i])],
-                alpha=0.95
-            )
+    #         plt.annotate(
+    #             str(sid),
+    #             xy=(x, y),
+    #             xytext=(x + dx, y + dy),
+    #             textcoords='data',
+    #             arrowprops=dict(
+    #                 arrowstyle="->", 
+    #                 color="black", 
+    #                 lw=0.8,
+    #                 shrinkA=0,
+    #                 shrinkB=0,
+    #             ),
+    #             fontsize=7,
+    #             fontweight='bold',
+    #             color=colors[int(labels_val[i])],
+    #             alpha=0.95
+    #         )
 
     plt.legend(handles=legend_elements, loc="best", title="Legend")
     plt.title("t-SNE - Color: True Label, Shape: Prediction")
@@ -268,6 +312,106 @@ def visualize_umap(features_train, features_val, labels_train, labels_val, pred_
     print(f"t-SNE plot saved at {save_path_tsne}")
 
     return embedding_umap, embedding_tsne
+
+def visualize_umap_original(features_train, features_val, labels_train, labels_val, pred_mal_val, path_to_save_outputs_umap, n_components=3):
+    print("Standardizing UMAP features using training set...")
+
+    # Fit StandardScaler ONLY on training data
+    scaler = StandardScaler()
+    scaler.fit(features_train)
+    features_train_scaled = scaler.transform(features_train)
+    features_val_scaled = scaler.transform(features_val)
+
+    # Setup
+    labels_val = labels_val.squeeze()
+    pred_mal_val = pred_mal_val.squeeze()
+    unique_classes = np.unique(labels_val)
+    colors = ["green", "orange", "red"]
+    class_labels = ["Benign (0)", "Indeterminate (1)", "Malignant (2)"]
+    markers = ["o", "s", "X"]  # For pred 0, 1, 2
+
+    # ---------- UMAP ----------
+    print("Computing UMAP...")
+    reducer_umap = umap.UMAP(
+        n_neighbors=80,
+        min_dist=0.1,
+        metric="euclidean",
+        n_components=n_components,
+        random_state=1
+    )
+    reducer_umap.fit(features_train_scaled)
+    embedding_umap = reducer_umap.transform(features_val_scaled)
+    print(f"UMAP done. Shape: {embedding_umap.shape}")
+
+    plt.figure(figsize=(8, 6))
+    for true_cls in unique_classes:
+        for pred_cls in unique_classes:
+            idx = (labels_val == true_cls) & (pred_mal_val == pred_cls)
+            plt.scatter(
+                embedding_umap[idx, 0],
+                embedding_umap[idx, 1],
+                c=colors[int(true_cls)],
+                marker=markers[int(pred_cls)],
+                alpha=0.7,
+                edgecolor='k',
+                linewidth=0.2
+            )
+
+    # Legend
+    legend_elements = []
+    for i, cls_label in enumerate(class_labels):
+        legend_elements.append(Line2D([0], [0], marker='o', color='w',
+                                      label=f"True: {cls_label}",
+                                      markerfacecolor=colors[i], markersize=8))
+    for i, shape in enumerate(markers):
+        legend_elements.append(Line2D([0], [0], marker=shape, color='k',
+                                      label=f"Pred: Class {i}",
+                                      markerfacecolor='white', markersize=8))
+    plt.legend(handles=legend_elements, loc="best", title="Legend")
+    plt.title("UMAP - Color: True Label, Shape: Prediction")
+    plt.xlabel("UMAP-1")
+    plt.ylabel("UMAP-2")
+    save_path_umap = f"{path_to_save_outputs_umap}/UMAP_LIDC_3n_components_LabelstrueColor_predShape.png"
+    plt.savefig(save_path_umap)
+    plt.close()
+    print(f"UMAP plot saved at {save_path_umap}")
+
+    # ---------- t-SNE ----------
+    print("Computing t-SNE...")
+    reducer_tsne = TSNE(
+        n_components=n_components,
+        perplexity=20,
+        learning_rate=500,
+        random_state=1
+    )
+    embedding_tsne = reducer_tsne.fit_transform(features_val_scaled)
+    print(f"t-SNE done. Shape: {embedding_tsne.shape}")
+
+    plt.figure(figsize=(8, 6))
+    for true_cls in unique_classes:
+        for pred_cls in unique_classes:
+            idx = (labels_val == true_cls) & (pred_mal_val == pred_cls)
+            plt.scatter(
+                embedding_tsne[idx, 0],
+                embedding_tsne[idx, 1],
+                c=colors[int(true_cls)],
+                marker=markers[int(pred_cls)],
+                alpha=0.7,
+                edgecolor='k',
+                linewidth=0.2
+            )
+
+    plt.legend(handles=legend_elements, loc="best", title="Legend")
+    plt.title("t-SNE - Color: True Label, Shape: Prediction")
+    plt.xlabel("t-SNE-1")
+    plt.ylabel("t-SNE-2")
+    save_path_tsne = f"{path_to_save_outputs_umap}/tSNE_LIDC_3n_components_LabelstrueColor_predShape.png"
+    plt.savefig(save_path_tsne)
+    plt.close()
+    print(f"t-SNE plot saved at {save_path_tsne}")
+
+    return embedding_umap, embedding_tsne
+
 
 def plot_and_save_interactive_projection(embedding, labels, preds, ids, save_path_html, method_name="UMAP"):
     # Mappings
@@ -387,7 +531,7 @@ if __name__ == "__main__":
     # model = DDP(model, device_ids=[rank])
     # for name, layer in model.named_modules():
     #     print(name, "->", layer)
-    train_loader, val_loader, test_loader, attr_label_names = load_lidc(batch_size=config_args.batch_size,
+    train_loader, val_loader, test_loader_lidc, attr_label_names = load_lidc(batch_size=config_args.batch_size,
                                                       resize_shape=config_args.crop_size,
                                                       splitnumber=config_args.splitnumber,
                                                       path_to_save_files=config_args.path_to_save_dataset,
@@ -442,8 +586,10 @@ if __name__ == "__main__":
         print(f"Total number of patients per Group to analyze: {df_merged.Group.value_counts()}")
     test_loader = load_lungAmbition(df_merged, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
     
-    features_val, labels_val, pred_mal_val, ids_val = extract_features_lungAmb(model, test_loader, device)
     features_train, labels_train, attr_labels_train = extract_features(model, train_loader, device)
+    features_test_lidc, labels_test_lidc, attr_labels_test_lidc, pred_mal_test_lidc = extract_features_test_lidc(model, test_loader_lidc, device)
+    umap_embedding, tsne_embedding = visualize_umap_original(features_train, features_test_lidc, labels_train, labels_test_lidc, pred_mal_test_lidc, path_to_save_outputs_umap=config_args.path_to_save_outputs_umap)
+    features_val, labels_val, pred_mal_val, ids_val = extract_features_lungAmb(model, test_loader, device)
     umap_embedding, tsne_embedding = visualize_umap(features_train, features_val, labels_train, labels_val, pred_mal_val, ids_val, path_to_save_outputs_umap=config_args.path_to_save_outputs_umap)
     # Save interactive UMAP
     plot_and_save_interactive_projection(

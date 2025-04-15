@@ -2,7 +2,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import numpy as np
 
-def plot_training_metrics(df, path_to_save_figs):
+def plot_training_metrics(df, path_to_save_figs, names_attributes):
     """
     Plot training and validation metrics from a DataFrame.
 
