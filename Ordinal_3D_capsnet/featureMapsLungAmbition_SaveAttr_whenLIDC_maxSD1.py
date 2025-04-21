@@ -277,6 +277,65 @@ def plot_attribute_distributions_violin(attributes_val, cluster_labels, attr_lab
     plt.close()
     return save_path
 
+def plot_attribute_distributions_violin_by_cluster_and_group(attributes_val, cluster_labels, group_labels, attr_label_names, path_to_save, prefix="UMAP"):
+    """
+    Creates a 4x4 grid of violin plots for each attribute, split by cluster and within each cluster,
+    by group (e.g., 0, 1, 2).
+
+    Parameters:
+        attributes_val (np.ndarray): Array of shape (N, num_attributes)
+        cluster_labels (np.ndarray): Array of cluster assignments (length N)
+        group_labels (np.ndarray): Array of group labels (e.g., true class labels)
+        attr_label_names (List[str]): List of attribute names
+        path_to_save (str): Directory where the figure will be saved
+        prefix (str): Prefix to include in the saved filename
+    """
+    df = pd.DataFrame(attributes_val, columns=attr_label_names)
+    df["Cluster"] = pd.Categorical(cluster_labels, categories=[0, 1])
+    df["Group"] = pd.Categorical(np.squeeze(group_labels), categories=[0, 1, 2])
+    cluster_group_order = [f"{c}_G{g}" for c in [0, 1] for g in [0, 1, 2]]
+    df["Cluster_Group"] = df["Cluster"].astype(str) + "_G" + df["Group"].astype(str)
+    df["Cluster_Group"] = pd.Categorical(df["Cluster_Group"], categories=cluster_group_order, ordered=True)
+
+    cluster_palette = {
+        '0_G0': '#FF9999',  # light red
+        '0_G1': '#FF6666',  # medium red
+        '0_G2': '#CC0000',  # dark red
+        '1_G0': '#99FF99',  # light green
+        '1_G1': '#66FF66',  # medium green
+        '1_G2': '#009900',  # dark green
+    }
+
+    fig, axes = plt.subplots(4, 4, figsize=(18, 12))
+    axes = axes.flatten()
+
+    for i, attr_name in enumerate(attr_label_names):
+        ax = axes[i]
+        sns.violinplot(data=df, x="Cluster_Group", y=attr_name, palette=cluster_palette, ax=ax, cut=0)
+        ax.set_title(f"{attr_name} by Cluster and Group")
+        ax.set_xlabel("Cluster + Group")
+        ax.set_ylabel(attr_name)
+        ax.tick_params(axis='x', rotation=45)
+
+    for j in range(len(attr_label_names), 16):
+        fig.delaxes(axes[j])
+
+    legend_elements = [
+        mpatches.Patch(facecolor='#FF9999', label='Cluster 0 - Group 0'),
+        mpatches.Patch(facecolor='#FF6666', label='Cluster 0 - Group 1'),
+        mpatches.Patch(facecolor='#CC0000', label='Cluster 0 - Group 2'),
+        mpatches.Patch(facecolor='#99FF99', label='Cluster 1 - Group 0'),
+        mpatches.Patch(facecolor='#66FF66', label='Cluster 1 - Group 1'),
+        mpatches.Patch(facecolor='#009900', label='Cluster 1 - Group 2'),
+    ]
+    fig.legend(handles=legend_elements, loc='upper center', ncol=3, title="Cluster-Group Legend")
+
+    plt.tight_layout(rect=[0, 0, 1, 0.93])
+    save_path = f"{path_to_save}/{prefix}_violin_by_cluster_and_group.png"
+    plt.savefig(save_path)
+    plt.close()
+    return save_path
+
 def visualize_umap(features_train, features_val, labels_train, labels_val, pred_mal_val, ids_val, path_to_save_outputs_umap, n_components=3):
     print("Standardizing features using training set...")
 
@@ -679,6 +738,16 @@ if __name__ == "__main__":
     
     # plot attributes distribution
     cluster_labels = get_aligned_umap_clusters(umap_embedding_lidc, align_by_axis=0)
+
+    _ = plot_attribute_distributions_violin_by_cluster_and_group(
+        attributes_val=attr_labels_test_lidc,
+        cluster_labels=cluster_labels,
+        group_labels=labels_test_lidc,
+        attr_label_names=attr_label_names_privileged_info,
+        path_to_save=config_args.path_to_save_outputs_umap,
+        prefix="UMAP"
+    )
+
     plot_path = plot_attribute_distributions(
         attr_labels_test_lidc,
         cluster_labels,
