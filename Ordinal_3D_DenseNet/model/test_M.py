@@ -8,7 +8,7 @@ from matplotlib import pyplot as plt
 import numpy as np
 from sklearn.metrics import confusion_matrix
 from torchmetrics import Dice
-from model.metrics import calculate_metrics
+from model.metrics import calculate_metrics, bootstrap_ci, calculate_binary_metrics
 from model.loss_M import total_loss
 import pandas as pd
 from sklearn.metrics import confusion_matrix, accuracy_score, balanced_accuracy_score, precision_score, recall_score, f1_score
@@ -119,6 +119,12 @@ def test_lidc(testmodel, data_loader, class_weights, num_ord_classes, arguments,
     print("Percentage indet (class 1) predicted:", class_indet_percentage)
     total_indet_ground_truth = np.sum(all_true_mal == 1) / len(all_true_mal)*100
     print("Percentage indet (class 1) ground truth:", total_indet_ground_truth)
+    print("Bootstrap metrics with CI")
+    ci_binary, mean_binary = bootstrap_ci(
+        calculate_metrics, 
+        y_true=all_true_mal, 
+        y_pred=all_pred_mal
+    )
     # save to csv in path_to_save_csvs
     df = pd.DataFrame({
         "scan_id": all_ids,
@@ -181,7 +187,7 @@ def filter_and_count_classes(y_true, y_pred):
 
     return new_y_true, new_y_pred, count_class_3
 
-def test_lungAmbition(testmodel, data_loader, class_weights, num_ord_classes, arguments, device, path_to_save_figs, path_to_save_csvs):
+def test_lungAmbition(testmodel, data_loader, class_weights, num_ord_classes, arguments, device, path_to_save_figs, path_to_save_csvs, indet=False):
     """
     Test model in LungAmbition dataset
     :param testmodel: model to be tested
@@ -217,83 +223,101 @@ def test_lungAmbition(testmodel, data_loader, class_weights, num_ord_classes, ar
     # convert to np array
     all_pred_mal = np.array(all_pred_mal)
     all_true_mal = np.array(all_true_mal)
-    # calculate metrics for ordinal malignancy prediction
-    usual_metrics_mal, results_1, results_c_a, results_a_a = calculate_metrics(y_true=all_true_mal, y_pred=all_pred_mal)
-    print("usual metrics mal", usual_metrics_mal)
-    # calculate % of class 1
-    class_indet_percentage = np.sum(all_pred_mal == 1) / len(all_pred_mal)*100
-    print("Percentage indet (class 1) predicted:", class_indet_percentage)
-    total_indet_ground_truth = np.sum(all_true_mal == 1) / len(all_true_mal)*100
-    print("Percentage indet (class 1) ground truth:", total_indet_ground_truth)
-    y_true_bin, y_pred_bin, count_class_3 = filter_and_count_classes(all_true_mal, all_pred_mal)
-    print(f"Class 3 Predictions: {count_class_3}")
-    print(f"% Class 3 Predictions: {count_class_3 / len(all_pred_mal) * 100:.2f}%")
+    if indet:
+        # print label count in all_true_mal
+        print("Counts of all_true_mal per class: ", np.unique(all_true_mal, return_counts=True))
+        print("Counts of all_pred_mal per class: ", np.unique(all_pred_mal, return_counts=True))
+        # count number of predicted benign, indet and malignant
+        benign_count = np.sum(all_pred_mal == 0)
+        indet_count = np.sum(all_pred_mal == 1)
+        malignant_count = np.sum(all_pred_mal == 2)
+        print(f"Predicted benign (0): {benign_count}")
+        print(f"Predicted indet (1): {indet_count}")
+        print(f"Predicted malignant (2): {malignant_count}")
+        usual_metrics_mal, results_1, results_c_a, results_a_a = calculate_metrics(y_true=all_true_mal, y_pred=all_pred_mal)
+    else:
+        # calculate metrics for ordinal malignancy prediction
+        usual_metrics_mal, results_1, results_c_a, results_a_a = calculate_metrics(y_true=all_true_mal, y_pred=all_pred_mal)
+        print("usual metrics mal", usual_metrics_mal)
+        # calculate % of class 1
+        class_indet_percentage = np.sum(all_pred_mal == 1) / len(all_pred_mal)*100
+        print("Percentage indet (class 1) predicted:", class_indet_percentage)
+        total_indet_ground_truth = np.sum(all_true_mal == 1) / len(all_true_mal)*100
+        print("Percentage indet (class 1) ground truth:", total_indet_ground_truth)
+        y_true_bin, y_pred_bin, count_class_3 = filter_and_count_classes(all_true_mal, all_pred_mal)
+        print(f"Class 3 Predictions: {count_class_3}")
+        print(f"% Class 3 Predictions: {count_class_3 / len(all_pred_mal) * 100:.2f}%")
 
-    # Compute Confusion Matrix
-    cm = confusion_matrix(y_true_bin, y_pred_bin)
+        # Compute Confusion Matrix
+        cm = confusion_matrix(y_true_bin, y_pred_bin)
 
-    # Extract TP, FP, FN, TN
-    TN, FP, FN, TP = cm.ravel()
+        # Extract TP, FP, FN, TN
+        TN, FP, FN, TP = cm.ravel()
 
-    # Compute Metrics
-    accuracy = accuracy_score(y_true_bin, y_pred_bin)
-    balanced_acc = balanced_accuracy_score(y_true_bin, y_pred_bin)
-    recall = recall_score(y_true_bin, y_pred_bin)  # Sensitivity / TPR
-    precision = precision_score(y_true_bin, y_pred_bin)  # PPV
-    specificity = TN / (TN + FP) if (TN + FP) > 0 else 0  # TNR
-    npv = TN / (TN + FN) if (TN + FN) > 0 else 0  # NPV
-    f1 = f1_score(y_true_bin, y_pred_bin)
+        # Compute Metrics
+        accuracy = accuracy_score(y_true_bin, y_pred_bin)
+        balanced_acc = balanced_accuracy_score(y_true_bin, y_pred_bin)
+        recall = recall_score(y_true_bin, y_pred_bin)  # Sensitivity / TPR
+        precision = precision_score(y_true_bin, y_pred_bin)  # PPV
+        specificity = TN / (TN + FP) if (TN + FP) > 0 else 0  # TNR
+        npv = TN / (TN + FN) if (TN + FN) > 0 else 0  # NPV
+        f1 = f1_score(y_true_bin, y_pred_bin)
 
-    # Display results
-    metrics = {
-        "Accuracy": accuracy,
-        "Balanced Accuracy": balanced_acc,
-        "Sensitivity (Recall, TPR)": recall,
-        "Precision (PPV)": precision,
-        "Specificity (TNR)": specificity,
-        "Negative Predictive Value (NPV)": npv,
-        "F1-Score": f1
-    }
+        # Display results
+        metrics = {
+            "Accuracy": accuracy,
+            "Balanced Accuracy": balanced_acc,
+            "Sensitivity (Recall, TPR)": recall,
+            "Precision (PPV)": precision,
+            "Specificity (TNR)": specificity,
+            "Negative Predictive Value (NPV)": npv,
+            "F1-Score": f1
+        }
+        # Print Metrics
+        for metric, value in metrics.items():
+            print(f"{metric}: {value:.4f}")
+        print("Bootstrap binary metrics with CI")
+        ci_binary, mean_binary = bootstrap_ci(
+            calculate_binary_metrics, 
+            y_true=y_true_bin, 
+            y_pred=y_pred_bin
+        )
 
-    # Print Metrics
-    for metric, value in metrics.items():
-        print(f"{metric}: {value:.3f}")
+        all_ids = np.array(all_id_patient)
+        all_ids = np.squeeze(all_ids)
+        # save to csv in path_to_save_csvs
+        df = pd.DataFrame({
+            "scan_id": all_ids,
+            "pred_mal": all_pred_mal,
+            "true_mal": all_true_mal
+        })
+        
+        df.to_csv(path_to_save_csvs+".csv", index=False)
 
-    all_ids = np.array(all_id_patient)
-    all_ids = np.squeeze(all_ids)
-    # save to csv in path_to_save_csvs
-    df = pd.DataFrame({
-        "scan_id": all_ids,
-        "pred_mal": all_pred_mal,
-        "true_mal": all_true_mal
-    })
-    
-    df.to_csv(path_to_save_csvs+".csv", index=False)
+        global_confusion_matrix = confusion_matrix(all_true_mal, all_pred_mal, labels=[0,1,2])
+        # Create the plot
+        plt.figure(figsize=(8, 6))
+        plt.imshow(global_confusion_matrix, interpolation='nearest', cmap='Blues')
+        plt.colorbar()
 
-    global_confusion_matrix = confusion_matrix(all_true_mal, all_pred_mal, labels=[0,1,2])
-    # Create the plot
-    plt.figure(figsize=(8, 6))
-    plt.imshow(global_confusion_matrix, interpolation='nearest', cmap='Blues')
-    plt.colorbar()
+        # Add labels and title
+        plt.xlabel("Predicted")
+        plt.ylabel("True")
+        plt.title("Global Confusion Matrix")
 
-    # Add labels and title
-    plt.xlabel("Predicted")
-    plt.ylabel("True")
-    plt.title("Global Confusion Matrix")
+        # Add text annotations for each cell
+        threshold = global_confusion_matrix.max() / 2.0
+        for i in range(global_confusion_matrix.shape[0]):
+            for j in range(global_confusion_matrix.shape[1]):
+                color = "white" if global_confusion_matrix[i, j] > threshold else "black"
+                plt.text(j, i, format(global_confusion_matrix[i, j], 'd'),
+                        ha="center", va="center", color=color)
 
-    # Add text annotations for each cell
-    threshold = global_confusion_matrix.max() / 2.0
-    for i in range(global_confusion_matrix.shape[0]):
-        for j in range(global_confusion_matrix.shape[1]):
-            color = "white" if global_confusion_matrix[i, j] > threshold else "black"
-            plt.text(j, i, format(global_confusion_matrix[i, j], 'd'),
-                    ha="center", va="center", color=color)
+        # Configure axis ticks
+        plt.xticks(ticks=np.arange(len([0, 1, 2])), labels=[0, 1, 2])
+        plt.yticks(ticks=np.arange(len([0, 1, 2])), labels=[0, 1, 2])
 
-    # Configure axis ticks
-    plt.xticks(ticks=np.arange(len([0, 1, 2])), labels=[0, 1, 2])
-    plt.yticks(ticks=np.arange(len([0, 1, 2])), labels=[0, 1, 2])
-
-    # Save the plot
-    plt.savefig(path_to_save_figs)
+        # Save the plot
+        plt.savefig(path_to_save_figs)
 
     return usual_metrics_mal, results_1, results_c_a, results_a_a

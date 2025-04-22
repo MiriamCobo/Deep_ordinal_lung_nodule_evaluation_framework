@@ -208,15 +208,39 @@ if __name__ == "__main__":
         #### seguir revisando aqui!!!!
         df_merged = df_merged[['ID_proteinData', 'Group', 'GroupUpdated', 'Stage_category', 'NRRD_File', 'SEG_Files', 'Cancer_Status', 'TimeYears_CT_blood']]
         df_merged['SEG_Files'] = df_merged['SEG_Files'].apply(ast.literal_eval)
-        keep_indeterminates=True # we consider indeterminates those diagnosed 1-3 years after the CT/blood collection
+        # skip patients where SEG_Files is an empty listMalignancy
+        df_merged = df_merged[df_merged['SEG_Files'].apply(lambda x: len(x) > 0)]
+        df_indet_year1 = df_merged[(df_merged['GroupUpdated'] == 'IndeterminatePreLungCancer') & (df_merged['TimeYears_CT_blood'] == 1)]
+        df_indet_year1['Malignancy'] = df_indet_year1.apply(
+            lambda row: 0 if row['Cancer_Status'] == 0
+            else 1 if row['TimeYears_CT_blood'] in [1, 2, 3]
+            else 2,
+            axis=1)
+        df_indet_year2 = df_merged[(df_merged['GroupUpdated'] == 'IndeterminatePreLungCancer') & (df_merged['TimeYears_CT_blood'] == 2)]
+        df_indet_year2['Malignancy'] = df_indet_year2.apply(
+            lambda row: 0 if row['Cancer_Status'] == 0
+            else 1 if row['TimeYears_CT_blood'] in [1, 2, 3]
+            else 2,
+            axis=1)
+        df_indet_year3 = df_merged[(df_merged['GroupUpdated'] == 'IndeterminatePreLungCancer') & (df_merged['TimeYears_CT_blood'] == 3)]
+        df_indet_year3['Malignancy'] = df_indet_year3.apply(
+            lambda row: 0 if row['Cancer_Status'] == 0
+            else 1 if row['TimeYears_CT_blood'] in [1, 2, 3]
+            else 2,
+            axis=1)
+        df_false_positive = df_merged[(df_merged['GroupUpdated'] == 'False_Positive')]
+        df_false_positive['Malignancy'] = df_false_positive.apply(
+            lambda row: 0 if row['Cancer_Status'] == 0
+            else 1 if row['TimeYears_CT_blood'] in [1, 2, 3]
+            else 2,
+            axis=1)
+        keep_indeterminates=False # we consider indeterminates those diagnosed 1-3 years after the CT/blood collection
         if keep_indeterminates:
             df_merged = df_merged[df_merged['GroupUpdated'].isin(['Lung_Cancer', 'Benign_Nodules', 'IndeterminatePreLungCancer'])]##, 'False_Positive'])] ignore FP for now
             df_merged = df_merged[
                 (df_merged['Cancer_Status'] == 0) |
                 ((df_merged['Cancer_Status'] == 1) & (df_merged['TimeYears_CT_blood'].isin([0, 1, 2, 3])))
             ]
-            # Skip patients where SEG_Files is an empty list
-            df_merged = df_merged[df_merged['SEG_Files'].apply(lambda x: len(x) > 0)]
             # Define the malignancy column based on refined conditions
             df_merged['Malignancy'] = df_merged.apply(
                 lambda row: 0 if row['Cancer_Status'] == 0 
@@ -230,8 +254,6 @@ if __name__ == "__main__":
         else:
             df_merged = df_merged[df_merged['GroupUpdated'].isin(['Lung_Cancer', 'Benign_Nodules'])]##, 'False_Positive'])] ignore FP for now
             df_merged = df_merged[(df_merged['Cancer_Status'] == 0) | ((df_merged['Cancer_Status'] == 1) & (df_merged['TimeYears_CT_blood'] == 0))]
-            # skip patients where SEG_Files is an empty listMalignancy
-            df_merged = df_merged[df_merged['SEG_Files'].apply(lambda x: len(x) > 0)]
             # define a new malignancy column, if Cancer_Status is 0, then malignancy is 0, else 2 according to proposed method
             df_merged['Malignancy'] = df_merged['Cancer_Status'].apply(lambda x: 0 if x == 0 else 2)
             print("Total number of malignancy labels:", df_merged.Malignancy.value_counts())
@@ -240,25 +262,49 @@ if __name__ == "__main__":
         n_folds = config_args.n_folds
         # Create an empty list to save metrics
         metrics_list = []
-        for fold_i in range(0, 1): ### revise!!
-            print("Computing fold:", fold_i)
+        # for fold_i in range(0, 1): ### revise!!
+            # print("Computing fold:", fold_i)
             # fold_data = pd.read_csv(os.path.join(path_to_folds_csv, f'id2splitfold_{fold_i}.csv'))
             # test_index = fold_data[fold_data['split'] == 'test']['ID_proteinData']
             # test = df_merged.loc[df_merged['ID_proteinData'].isin(test_index)]
             # print("Test, total benign nodules", test[test['Malignancy'] == 0].shape[0], "lung cancer", test[test['Malignancy'] == 1].shape[0])
             # careful to correctly load the data write test instead of df_merged!! revise!!
-            test_loader = load_lungAmbition(df_merged, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
-            path_to_save_figs = config_args.path_to_save_outputs + "/Test/" + "ConfMatrix_TestLungAmbition_" + config_args.model_name
-            path_to_save_csvs = config_args.path_to_save_outputs + "/Test/" + "TestResultsLungAmbition_" + config_args.model_name
-            test_usual_metrics_mal, results_1, results_c_a, results_a_a = test_lungAmbition(testmodel=model, 
-                                                data_loader=test_loader, attr_label_names = attr_label_names, 
-                                                arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
-                                                lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, fold=fold_i)
-            # print test_usual_metrics_mal
-            print(f"Test Accuracy {test_usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {test_usual_metrics_mal['balanced_accuracy']:.3f}")
-            print(f"Test Mean Absolute Error {test_usual_metrics_mal['mae']:.3f}, Test RMSE {test_usual_metrics_mal['rmse']:.3f}, UOC Index {test_usual_metrics_mal['uoc_index']:.3f}, QWK {test_usual_metrics_mal['qwk']:.3f}")
-            test_usual_metrics_mal["fold"] = fold_i
-            metrics_list.append(test_usual_metrics_mal.copy())
+        test_loader = load_lungAmbition(df_merged, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
+        path_to_save_figs = config_args.path_to_save_outputs + "/Test/" + "ConfMatrix_TestLungAmbition_" + config_args.model_name
+        path_to_save_csvs = config_args.path_to_save_outputs + "/Test/" + "TestResultsLungAmbition_" + config_args.model_name
+        test_usual_metrics_mal, results_1, results_c_a, results_a_a = test_lungAmbition(testmodel=model, 
+                                            data_loader=test_loader, attr_label_names = attr_label_names, 
+                                            arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
+                                            lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs)#, fold=fold_i)
+        # print test_usual_metrics_mal
+        print(f"Test Accuracy {test_usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {test_usual_metrics_mal['balanced_accuracy']:.3f}")
+        print(f"Test Mean Absolute Error {test_usual_metrics_mal['mae']:.3f}, Test RMSE {test_usual_metrics_mal['rmse']:.3f}, UOC Index {test_usual_metrics_mal['uoc_index']:.3f}, QWK {test_usual_metrics_mal['qwk']:.3f}")
+        print("Test indeterminates year 1")
+        test_loader_indet_year1 = load_lungAmbition(df_indet_year1, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
+        _, _, _, _ = test_lungAmbition(testmodel=model,
+                                            data_loader=test_loader_indet_year1, attr_label_names = attr_label_names, 
+                                            arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
+                                            lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, indet=True)
+        print("Test indeterminates year 2")
+        test_loader_indet_year2 = load_lungAmbition(df_indet_year2, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
+        _, _, _, _ = test_lungAmbition(testmodel=model,
+                                            data_loader=test_loader_indet_year2, attr_label_names = attr_label_names, 
+                                            arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
+                                            lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, indet=True)
+        print("Test indeterminates year 3")
+        test_loader_indet_year3 = load_lungAmbition(df_indet_year3, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
+        _, _, _, _ = test_lungAmbition(testmodel=model,
+                                            data_loader=test_loader_indet_year3, attr_label_names = attr_label_names, 
+                                            arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
+                                            lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, indet=True)
+        print("Test false positives")
+        test_loader_false_positive = load_lungAmbition(df_false_positive, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
+        _, _, _, _ = test_lungAmbition(testmodel=model,
+                                            data_loader=test_loader_false_positive, attr_label_names = attr_label_names, 
+                                            arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
+                                            lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, indet=True)                                    
+        # test_usual_metrics_mal["fold"] = fold_i
+        metrics_list.append(test_usual_metrics_mal.copy())
         # Create DataFrame from list of metrics
         df_metrics = pd.DataFrame(metrics_list)
         # Drop the fold column, keep only metric columns
@@ -268,13 +314,13 @@ if __name__ == "__main__":
         df_metrics[metric_columns] = df_metrics[metric_columns].astype(float)
         # Save to CSV
         df_metrics.to_csv(config_args.path_to_save_outputs + "/Test/" + "TestLungAmbition_Metrics"+config_args.model_name+".csv", index=False)
-        summary = df_metrics.drop(columns=["fold"]).agg(["mean", "std"]).T
-        summary = summary.rename(columns={"mean": "Mean", "std": "Std"})
+        # summary = df_metrics.drop(columns=["fold"]).agg(["mean", "std"]).T
+        # summary = summary.rename(columns={"mean": "Mean", "std": "Std"})
 
-        # Print summary nicely
-        print("\n LungAmbition Metric Summary Across Folds:")
-        for metric, row in summary.iterrows():
-            print(f"{metric}: {row['Mean']:.4f} ± {row['Std']:.4f}")
+        # # Print summary nicely
+        # print("\n LungAmbition Metric Summary Across Folds:")
+        # for metric, row in summary.iterrows():
+        #     print(f"{metric}: {row['Mean']:.4f} ± {row['Std']:.4f}")
             # Clean up
         dist.destroy_process_group()
 sys.stdout.close()
