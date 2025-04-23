@@ -25,6 +25,7 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 import matplotlib.pyplot as plt
 import psutil
 import ast
+from monai.networks.nets import DenseNet121
 torch.cuda.empty_cache()
 
 if __name__ == "__main__":
@@ -139,17 +140,15 @@ if __name__ == "__main__":
         )  # Transform to Tensor
         path_to_save_figs = config_args.path_to_save_outputs + "/Test/" + "ConfMatrix_TestLIDC_" + config_args.model_name
         path_to_save_csvs = config_args.path_to_save_outputs + "/Test/" + "TestResultsLIDC_" + config_args.model_name
-        test_loss_all, test_usual_metrics_mal, test_correct_att_within1_norm, test_correct_att_norm, results_1, results_c_a, results_a_a = test_lidc(testmodel=model.to(device), 
-                                            data_loader=test_loader, attr_label_names = attr_label_names, 
+        test_loss_all, test_usual_metrics_mal, results_1, results_c_a, results_a_a = test_lidc(testmodel=model.to(device), 
+                                            data_loader=test_loader, 
                                             arguments=config_args, class_weights=class_weights.to(device), num_ord_classes=config_args.number_ord_classes,
-                                            lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs)
+                                            device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs)
         # print test_usual_metrics_mal
         print("Test total loss = ",test_loss_all)
         print(f"Test Accuracy {test_usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {test_usual_metrics_mal['balanced_accuracy']:.3f}")
-        print("Test Attributes within 1: " + str(test_correct_att_within1_norm))
-        print("Test Attributes: " + str(test_correct_att_norm))
         print(f"Test Mean Absolute Error {test_usual_metrics_mal['mae']:.3f}, UOC Index {test_usual_metrics_mal['uoc_index']:.3f}, QWK {test_usual_metrics_mal['qwk']:.3f}")
-    
+        dist.destroy_process_group()
     if config_args.test_ext:
         train_loader, val_loader, test_loader, attr_label_names = load_lidc(batch_size=config_args.batch_size,
                                                         resize_shape=config_args.crop_size,
@@ -223,6 +222,12 @@ if __name__ == "__main__":
             else 1 if row['TimeYears_CT_blood'] in [1, 2, 3]
             else 2,
             axis=1)
+        df_false_positive = df_merged[(df_merged['GroupUpdated'] == 'False_Positive')]
+        df_false_positive['Malignancy'] = df_false_positive.apply(
+            lambda row: 0 if row['Cancer_Status'] == 0
+            else 1 if row['TimeYears_CT_blood'] in [1, 2, 3]
+            else 2,
+            axis=1)
         keep_indeterminates=False # we consider indeterminates those diagnosed 1-3 years after the CT/blood collection
         if keep_indeterminates:
             df_merged = df_merged[df_merged['GroupUpdated'].isin(['Lung_Cancer', 'Benign_Nodules', 'IndeterminatePreLungCancer'])]##, 'False_Positive'])] ignore FP for now
@@ -264,7 +269,7 @@ if __name__ == "__main__":
         test_usual_metrics_mal, results_1, results_c_a, results_a_a = test_lungAmbition(testmodel=model, 
                                             data_loader=test_loader,  
                                             arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
-                                            lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs)#, fold=fold_i)
+                                            device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs)#, fold=fold_i)
         # print test_usual_metrics_mal
         print(f"Test Accuracy {test_usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {test_usual_metrics_mal['balanced_accuracy']:.3f}")
         print(f"Test Mean Absolute Error {test_usual_metrics_mal['mae']:.3f}, Test RMSE {test_usual_metrics_mal['rmse']:.3f}, UOC Index {test_usual_metrics_mal['uoc_index']:.3f}, QWK {test_usual_metrics_mal['qwk']:.3f}")
@@ -273,19 +278,25 @@ if __name__ == "__main__":
         _, _, _, _ = test_lungAmbition(testmodel=model,
                                             data_loader=test_loader_indet_year1,  
                                             arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
-                                            lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, indet=True)
+                                            device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, indet=True)
         print("Test indeterminates year 2")
         test_loader_indet_year2 = load_lungAmbition(df_indet_year2, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
         _, _, _, _ = test_lungAmbition(testmodel=model,
                                             data_loader=test_loader_indet_year2,  
                                             arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
-                                            lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, indet=True)
+                                            device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, indet=True)
         print("Test indeterminates year 3")
         test_loader_indet_year3 = load_lungAmbition(df_indet_year3, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
         _, _, _, _ = test_lungAmbition(testmodel=model,
                                             data_loader=test_loader_indet_year3,  
                                             arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
-                                            lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, indet=True)                                    
+                                            device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, indet=True)    
+        print("Test false positives")
+        test_loader_false_positive = load_lungAmbition(df_false_positive, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
+        _, _, _, _ = test_lungAmbition(testmodel=model,
+                                            data_loader=test_loader_false_positive,  
+                                            arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
+                                            device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, indet=True)                                
         # test_usual_metrics_mal["fold"] = fold_i
         metrics_list.append(test_usual_metrics_mal.copy())
         # Create DataFrame from list of metrics

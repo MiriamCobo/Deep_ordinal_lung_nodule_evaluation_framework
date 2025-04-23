@@ -152,7 +152,7 @@ if __name__ == "__main__":
         print("Test Attributes within 1: " + str(test_correct_att_within1_norm))
         print("Test Attributes: " + str(test_correct_att_norm))
         print(f"Test Mean Absolute Error {test_usual_metrics_mal['mae']:.3f}, UOC Index {test_usual_metrics_mal['uoc_index']:.3f}, QWK {test_usual_metrics_mal['qwk']:.3f}")
-    
+        dist.destroy_process_group()
     if config_args.test_ext:
         train_loader, val_loader, test_loader, attr_label_names = load_lidc(batch_size=config_args.batch_size,
                                                         resize_shape=config_args.crop_size,

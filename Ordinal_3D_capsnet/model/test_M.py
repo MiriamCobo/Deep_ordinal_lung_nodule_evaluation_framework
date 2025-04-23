@@ -225,6 +225,24 @@ def test_lidc(testmodel, data_loader, attr_label_names, class_weights, num_ord_c
         y_true=all_true_mal, 
         y_pred=all_pred_mal
     )
+    # Build a list of rows for each metric
+    rows = []
+    for metric in mean_binary:
+        mean = mean_binary[metric]
+        lower, upper = ci_binary[metric]
+        rows.append({
+            "Metric": metric,
+            "Mean": round(mean, 4),
+            "CI Lower": round(lower, 4),
+            "CI Upper": round(upper, 4),
+            "Formatted": f"{mean:.2f} ({lower:.2f}–{upper:.2f})"
+        })
+
+    # Convert to DataFrame
+    df_metrics = pd.DataFrame(rows)
+
+    # Save to CSV
+    df_metrics.to_csv(path_to_save_csvs+"testLIDC_bootstrap_metrics_ci.csv", index=False)
     # save to csv in path_to_save_csvs
     df = pd.DataFrame({
         "scan_id": all_ids,
@@ -392,6 +410,13 @@ def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, n
         y_true_bin, y_pred_bin, count_class_3 = filter_and_count_classes(all_true_mal, all_pred_mal)
         print(f"Class 3 Predictions: {count_class_3}")
         print(f"% Class 3 Predictions: {count_class_3 / len(all_pred_mal) * 100:.2f}%")
+        # count out of class 3 predictions how many correspond in all_true_mal to class 0, 1 and 2
+        count_class_3_0 = np.sum((all_true_mal == 0) & (all_pred_mal == 1))
+        count_class_3_1 = np.sum((all_true_mal == 1) & (all_pred_mal == 1))
+        count_class_3_2 = np.sum((all_true_mal == 2) & (all_pred_mal == 1))
+        print(f"Class 3 Predictions (true label benign 0): {count_class_3_0}, percentage: {count_class_3_0 / len(all_pred_mal) * 100:.2f}%")
+        print(f"Class 3 Predictions (true label indet 1): {count_class_3_1}, percentage: {count_class_3_1 / len(all_pred_mal) * 100:.2f}%")
+        print(f"Class 3 Predictions (true label malignant 2): {count_class_3_2}, percentage: {count_class_3_2 / len(all_pred_mal) * 100:.2f}%")
         # Compute Confusion Matrix
         cm = confusion_matrix(y_true_bin, y_pred_bin)
 
@@ -426,6 +451,25 @@ def test_lungAmbition(testmodel, data_loader, attr_label_names, class_weights, n
             y_true=y_true_bin, 
             y_pred=y_pred_bin
         )
+
+        # Build a list of rows for each metric
+        rows = []
+        for metric in mean_binary:
+            mean = mean_binary[metric]
+            lower, upper = ci_binary[metric]
+            rows.append({
+                "Metric": metric,
+                "Mean": round(mean, 4),
+                "CI Lower": round(lower, 4),
+                "CI Upper": round(upper, 4),
+                "Formatted": f"{mean:.2f} ({lower:.2f}–{upper:.2f})"
+            })
+
+        # Convert to DataFrame
+        df_metrics = pd.DataFrame(rows)
+
+        # Save to CSV
+        df_metrics.to_csv(path_to_save_csvs+"LungAmbition_bootstrap_metrics_ci.csv", index=False)
 
         all_pred_attr = np.concatenate(all_pred_attr)
         all_ids = np.array(all_id_patient)
