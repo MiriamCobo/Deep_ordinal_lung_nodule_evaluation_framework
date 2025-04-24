@@ -111,7 +111,8 @@ if __name__ == "__main__":
                                                         splitnumber=config_args.splitnumber,
                                                         path_to_save_files=config_args.path_to_save_dataset,
                                                         margin_too_big_size=config_args.margin_too_big_size, 
-                                                        number_ord_classes=config_args.number_ord_classes)
+                                                        number_ord_classes=config_args.number_ord_classes,
+                                                        threeD=True)
         print(f"Loaded LIDC data for fold {config_args.splitnumber}")
         first_item = next(iter(train_loader))
         numattributes=first_item[2].shape[1]
@@ -159,7 +160,8 @@ if __name__ == "__main__":
                                                         splitnumber=config_args.splitnumber,
                                                         path_to_save_files=config_args.path_to_save_dataset,
                                                         margin_too_big_size=config_args.margin_too_big_size, 
-                                                        number_ord_classes=config_args.number_ord_classes)
+                                                        number_ord_classes=config_args.number_ord_classes,
+                                                        threeD=True)
         if config_args.model_name == None:
             raise TypeError("Please specify the path to model by setting the parameter --model_name=\"name_model\"")
         dist.init_process_group(backend='nccl')
@@ -269,7 +271,7 @@ if __name__ == "__main__":
             # test = df_merged.loc[df_merged['ID_proteinData'].isin(test_index)]
             # print("Test, total benign nodules", test[test['Malignancy'] == 0].shape[0], "lung cancer", test[test['Malignancy'] == 1].shape[0])
             # careful to correctly load the data write test instead of df_merged!! revise!!
-        test_loader = load_lungAmbition(df_merged, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
+        test_loader = load_lungAmbition(df_merged, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None, threeD=True)
         path_to_save_figs = config_args.path_to_save_outputs + "/Test/" + "ConfMatrix_TestLungAmbition_" + config_args.model_name
         path_to_save_csvs = config_args.path_to_save_outputs + "/Test/" + "TestResultsLungAmbition_" + config_args.model_name
         test_usual_metrics_mal, results_1, results_c_a, results_a_a = test_lungAmbition(testmodel=model, 
@@ -280,25 +282,25 @@ if __name__ == "__main__":
         print(f"Test Accuracy {test_usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {test_usual_metrics_mal['balanced_accuracy']:.3f}")
         print(f"Test Mean Absolute Error {test_usual_metrics_mal['mae']:.3f}, Test RMSE {test_usual_metrics_mal['rmse']:.3f}, UOC Index {test_usual_metrics_mal['uoc_index']:.3f}, QWK {test_usual_metrics_mal['qwk']:.3f}")
         print("Test indeterminates year 1")
-        test_loader_indet_year1 = load_lungAmbition(df_indet_year1, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
+        test_loader_indet_year1 = load_lungAmbition(df_indet_year1, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None, threeD=True)
         _, _, _, _ = test_lungAmbition(testmodel=model,
                                             data_loader=test_loader_indet_year1, attr_label_names = attr_label_names, 
                                             arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
                                             lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, indet=True)
         print("Test indeterminates year 2")
-        test_loader_indet_year2 = load_lungAmbition(df_indet_year2, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
+        test_loader_indet_year2 = load_lungAmbition(df_indet_year2, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None, threeD=True)
         _, _, _, _ = test_lungAmbition(testmodel=model,
                                             data_loader=test_loader_indet_year2, attr_label_names = attr_label_names, 
                                             arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
                                             lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, indet=True)
         print("Test indeterminates year 3")
-        test_loader_indet_year3 = load_lungAmbition(df_indet_year3, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
+        test_loader_indet_year3 = load_lungAmbition(df_indet_year3, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None, threeD=True)
         _, _, _, _ = test_lungAmbition(testmodel=model,
                                             data_loader=test_loader_indet_year3, attr_label_names = attr_label_names, 
                                             arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
                                             lam_attr=config_args.lam_attr, device=device, path_to_save_figs = path_to_save_figs, path_to_save_csvs = path_to_save_csvs, indet=True)
         print("Test false positives")
-        test_loader_false_positive = load_lungAmbition(df_false_positive, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None)
+        test_loader_false_positive = load_lungAmbition(df_false_positive, batch_size=config_args.batch_size, spatial_size=[32, 32, 32], shuffle=False, type_processing = None, threeD=True)
         _, _, _, _ = test_lungAmbition(testmodel=model,
                                             data_loader=test_loader_false_positive, attr_label_names = attr_label_names, 
                                             arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,

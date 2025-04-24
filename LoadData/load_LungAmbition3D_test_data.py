@@ -208,16 +208,78 @@ class LungAmbitionDataset(Dataset):
     - data_list: List of dictionaries with 'image', 'seg', 'mal', 'id', and 'seg_path'.
     - crop_size: Size of the cropped cube.
     """
-    def __init__(self, data_list, crop_size, type_processing="original"):
+    def __init__(self, data_list, crop_size, type_processing="original", threeD=True):
         self.data_list = data_list
         self.crop_size = crop_size
         self.type_processing = type_processing
+        self.threeD = threeD
+
+        if not self.threeD:
+            self.slice_index_map = None
+            self._current_vol_idx = None
+            self._current_vol = None  # stores (img, mask)
 
     def __len__(self):
-        return len(self.data_list)
+        if self.threeD:
+            return len(self.data_list)
+        else:
+            self._initialize_slice_index_if_needed()
+            return len(self.slice_index_map)
+    
+    def _initialize_slice_index_if_needed(self):
+        if self.slice_index_map is not None:
+            return  # already initialized
 
+        self.slice_index_map = []
+        print("Indexing valid 2D slices from preprocessed cubes...")
+
+        for idx, row in enumerate(self.data_list):
+            img, mask = self._preprocess_volume(row)
+
+            for z in range(mask.shape[2]):
+                if np.any(mask[:, :, z] > 0):
+                    self.slice_index_map.append((idx, z))
+
+        print(f"Total valid 2D slices: {len(self.slice_index_map)}")
+
+    
     def __getitem__(self, idx):
-        row = self.data_list[idx]
+        if self.threeD:
+            row = self.data_list[idx]
+            img, mask = self._preprocess_volume(row)
+
+            return {
+                "image": torch.tensor(img, dtype=torch.float64).unsqueeze(0),
+                "seg": torch.tensor(mask, dtype=torch.int32).unsqueeze(0),
+                "id": row["id"],
+                "mal": row["mal"],
+                "seg_path": row["seg_path"]
+            }
+
+        else:
+            self._initialize_slice_index_if_needed()
+            vol_idx, z_idx = self.slice_index_map[idx]
+            row = self.data_list[vol_idx]
+
+            # Only keep one volume in memory
+            if self._current_vol_idx != vol_idx:
+                self._current_vol = self._preprocess_volume(row)
+                self._current_vol_idx = vol_idx
+
+            img, mask = self._current_vol
+            img_slice = img[:, :, z_idx]
+            mask_slice = mask[:, :, z_idx]
+
+            return {
+                "image": torch.tensor(np.expand_dims(img_slice, 0), dtype=torch.float32),
+                "seg": torch.tensor(np.expand_dims(mask_slice, 0), dtype=torch.float32),
+                "id": row["id"],
+                "mal": row["mal"],
+                "seg_path": row["seg_path"],
+                "z_index": z_idx
+            }
+
+    def _preprocess_volume(self, row):
         img_path = row['image']
         seg_path = row['seg']
         identificator = row['id']
@@ -286,19 +348,9 @@ class LungAmbitionDataset(Dataset):
             vol = scale_intensity_range(img_np, -1000, 400, 0, 1, clip=True)
             new_img, new_mask = crop_to_nodule(vol, seg_np, centroid, self.crop_size)
 
-        # Convert to PyTorch tensors
-        new_img = torch.tensor(new_img, dtype=torch.float64).unsqueeze(0)  # Add channel dimension
-        new_mask = torch.tensor(new_mask, dtype=torch.int32).unsqueeze(0)  # Add channel dimension
+        return new_img, new_mask
 
-        return {
-            "image": new_img,
-            "seg": new_mask,
-            "id": identificator,
-            "mal": row["mal"],
-            "seg_path": row["seg_path"]
-        }
-
-def load_lungAmbition(df_merged, batch_size, spatial_size=[48, 48, 48], shuffle=False, type_processing=None):
+def load_lungAmbition(df_merged, batch_size, spatial_size=[48, 48, 48], shuffle=False, type_processing=None, threeD=True):
     """
     Load and preprocess data into a PyTorch DataLoader.
 
@@ -328,13 +380,14 @@ def load_lungAmbition(df_merged, batch_size, spatial_size=[48, 48, 48], shuffle=
                     "id": row["ID_proteinData"],
                     "seg_path": seg_path
                 })
+
     # Create the Dataset and DataLoader
-    dataset = LungAmbitionDataset(data_list, crop_size, type_processing)
+    dataset = LungAmbitionDataset(data_list, crop_size, type_processing, threeD=threeD)
     loader = DataLoader(
         dataset,
         batch_size=batch_size,
         shuffle=shuffle,
-        num_workers=1,
+        num_workers=2,
         pin_memory=torch.cuda.is_available()
     )
 

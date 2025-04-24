@@ -142,6 +142,49 @@ def calculate_binary_metrics(y_true, y_pred):
                "specificity": test_specificity, "NPV": test_NPV}
     return results
 
+def bootstrap_ci(metric_func, y_true, y_pred, n_bootstrap=1000, ci=0.95, seed=1, **kwargs):
+    """
+    Compute confidence interval for a metric using bootstrapping.
+
+    Args:
+        metric_func (function): The function that calculates metrics.
+        y_true (array): True labels (can be one-hot or class indices depending on your function).
+        y_pred (array): Predicted labels (same format as y_true).
+        n_bootstrap (int): Number of bootstrap samples.
+        ci (float): Confidence level.
+        seed (int): Random seed for reproducibility.
+        kwargs: Additional keyword arguments for the metric function.
+
+    Returns:
+        ci_dict (dict): Dictionary with lower and upper bounds for each metric.
+        mean_dict (dict): Dictionary with mean values for each metric.
+    """
+    rng = np.random.default_rng(seed)
+    metrics_list = []
+
+    for _ in range(n_bootstrap):
+        indices = rng.choice(len(y_true), size=len(y_true), replace=True)
+        y_true_boot = y_true[indices]
+        y_pred_boot = y_pred[indices]
+        metrics = metric_func(y_true=y_true_boot, y_pred=y_pred_boot, **kwargs)
+        if isinstance(metrics, tuple):  # in case calculate_metrics returns multiple dicts
+            metrics = metrics[0]  # pick the "usual_metrics"
+        metrics_list.append(metrics)
+
+    # Compute CI
+    ci_dict = {}
+    mean_dict = {}
+    for key in metrics_list[0].keys():
+        values = np.array([m[key] for m in metrics_list])
+        lower = np.percentile(values, (1 - ci) / 2 * 100)
+        upper = np.percentile(values, (1 + ci) / 2 * 100)
+        mean = np.mean(values)
+        ci_dict[key] = (lower, upper)
+        mean_dict[key] = mean
+        print(f"{key}: mean: {mean:.4f}, 95% CI: ({lower:.4f}, {upper:.4f})")
+
+    return ci_dict, mean_dict
+
 def calculate_dice_score(all_true_masks, all_pred_masks):
     """
     Computes the Dice Similarity Coefficient (DSC) for a batch of masks using MONAI's DiceMetric.

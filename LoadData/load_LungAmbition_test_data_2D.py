@@ -171,7 +171,7 @@ def crop_to_nodule(image, mask, centroid, cropout_cube_size=48, margin_too_big_s
 
 class LungAmbitionDataset2D(Dataset):
     """
-    PyTorch Dataset for 3D LungAmbition data with depth-preserving cropping.
+    PyTorch Dataset for 2D LungAmbition data with depth-preserving cropping.
 
     Parameters:
     - data_list: List of dictionaries with 'image', 'seg', 'mal', 'id', and 'seg_path'.

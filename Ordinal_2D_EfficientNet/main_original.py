@@ -327,24 +327,5 @@ if __name__ == "__main__":
         if config_args.train:
             # Clean up
             dist.destroy_process_group()
-    
-    if config_args.test_ext:
-        str_cuda=config_args.gpu_device
-        device = torch.device(str_cuda if torch.cuda.is_available() else "cpu")
-        ### LOAD test data from lungAmbition!
-        if config_args.model_name == None:
-            raise TypeError("Please specify the path to model by setting the parameter --model_name=\"name_model\"")
-        path_model = config_args.path_to_save_outputs + "/Model/" + config_args.model_name + ".pt"
-        model = torch.load(path_model)
-        path_to_save_figs = config_args.path_to_save_outputs + "/Test/" + "ConfMatrix_TestLungAmbition_" + config_args.model_name
-        test_loss_all, test_usual_metrics_mal, test_correct_att_within1_norm, test_correct_att_norm = test_lungAmbition(testmodel=model, 
-                                             data_loader=test_loader,
-                                             arguments=config_args, class_weights=class_weights, num_ord_classes=config_args.number_ord_classes,
-                                             device=device, path_to_save_figs = path_to_save_figs)
-        # print test_usual_metrics_mal
-        print('Test total loss = %.3f, test pred loss = %.3f' % (
-            test_loss_all['total'], test_loss_all['pred']))
-        print(f"Test Accuracy {test_usual_metrics_mal['accuracy']:.3f}, Balanced Accuracy {test_usual_metrics_mal['balanced_accuracy']:.3f}")
-        print(f"Test Mean Absolute Error {test_usual_metrics_mal['mae']:.3f}, UOC Index {test_usual_metrics_mal['uoc_index']:.3f}, QWK {test_usual_metrics_mal['qwk']:.3f}")
 
 sys.stdout.close()
