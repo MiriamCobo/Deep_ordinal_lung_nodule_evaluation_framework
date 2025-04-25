@@ -1,0 +1,23 @@
+{
+    "gpu_device": "cuda:0",
+    "number_ord_classes": 3,
+    "epochs": 200,
+    "batch_size": 256,
+    "lr": 0.00001,
+    "lam_attr": 3,
+    "routings": 2,
+    "shareAttrLabels": 1.0,
+    "crop_size": 32,
+    "train": false,
+    "test": true,
+    "test_ext": true,
+    "model_name": "Model25april25_LIDCmaxSDmal1_B256_ViTCyclicLR_AdamW_BetaCrossEntropyLosseta05_split1",
+    "out_dim_caps": 16,
+    "path_to_save_outputs": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/ViT3D",
+    "path_to_folds": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/folds-def_3folds",
+    "n_folds": 3,
+    "path_to_save_dataset": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/ThreeDProtoCaps_crop32_untilFeb25/Datasets/LIDC_32_crop_maxSDmal1",
+    "name_output_file": "Test25April_LIDCmaxSDmal1_B256_ViTCyclicLR_AdamW_BetaCrossEntropyLosseta05_split1.txt",
+    "margin_too_big_size": 0,
+    "splitnumber": 1
+}
