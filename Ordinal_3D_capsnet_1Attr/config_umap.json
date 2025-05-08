@@ -1,0 +1,20 @@
+{
+    "gpu_device": "cuda:0",
+    "number_ord_classes": 3,
+    "epochs": 100,
+    "batch_size": 32,
+    "lr": 0.00001,
+    "lam_attr": 3,
+    "routings": 2,
+    "shareAttrLabels": 1.0,
+    "crop_size": 32,
+    "train": true,
+    "test": false,
+    "test_ext": false,
+    "path_to_save_model": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3/Model/Model20marchB256_crop32Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1_val_pat20foldModel20marchB256_crop32Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1_val_pat20.pt",
+    "out_dim_caps": 16,
+    "path_to_save_outputs_umap": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3/FeaturesVisualization",
+    "path_to_save_dataset": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/ThreeDProtoCaps_crop32_untilFeb25/Datasets/LIDC-IDRI",
+    "margin_too_big_size": 0,
+    "splitnumber": 1
+}
