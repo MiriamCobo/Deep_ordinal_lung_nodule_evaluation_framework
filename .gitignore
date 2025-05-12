@@ -3,6 +3,7 @@
 *.pth
 *.h5
 *.png
+*.pdf
 usage_main.txt
 config.json
 __pycache__/
