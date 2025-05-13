@@ -13,7 +13,7 @@
     "test_ext": false,
     "path_to_save_model": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3/Model/Model15April_LungAmbSD1_B256_crop32Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1_val_pat20foldModel15April_LungAmbSD1_B256_crop32Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1_val_pat20.pt",
     "out_dim_caps": 16,
-    "path_to_save_outputs_umap": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3/FeaturesVisualization_whenLIDC_maxSD1",
+    "path_to_save_outputs_umap": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3/FeaturesVisualization_LungRADS_whenLIDC_maxSD1",
     "path_to_save_dataset": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/ThreeDProtoCaps_crop32_untilFeb25/Datasets/LIDC_32_crop_maxSDmal1",
     "margin_too_big_size": 0,
     "splitnumber": 1
