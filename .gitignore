@@ -4,6 +4,11 @@
 *.h5
 *.png
 *.pdf
+*.csv
+*.xlsx
+*.log
+*.txt
+*.json
 usage_main.txt
 config.json
 __pycache__/

@@ -293,12 +293,12 @@ def plot_attribute_distributions_violin_by_cluster_and_group(attributes_val, clu
 
     # Color palette for clusters
     cluster_palette = {
-        0: '#2ca02c',  # green (Cluster 0)
         1: '#d62728',  # red   (Cluster 1)
+        0: '#2ca02c',  # green (Cluster 0)
     }
 
     sns.set_context("paper", font_scale=1.2)
-    sns.set_style("whitegrid")
+    sns.set_style("white")
 
     n_attr = len(attr_label_names)
     n_cols = 4
@@ -322,11 +322,11 @@ def plot_attribute_distributions_violin_by_cluster_and_group(attributes_val, clu
             cut=0,
             linewidth=1
         )
-        ax.set_title(attr_name, fontsize=13, weight='bold')
-        ax.set_xlabel("Group", fontsize=11)
-        ax.set_ylabel("Value", fontsize=11)
-        ax.tick_params(axis='x', labelsize=12)
-        ax.tick_params(axis='y', labelsize=12)
+        ax.set_title(attr_name, fontsize=20, weight='bold')
+        ax.set_xlabel("Ground truth label", fontsize=18)
+        ax.set_ylabel("Value", fontsize=18)
+        ax.tick_params(axis='x', labelsize=18)
+        ax.tick_params(axis='y', labelsize=18)
         sns.despine(ax=ax)
         ax.legend_.remove()  # remove subplot legend
 
@@ -336,8 +336,8 @@ def plot_attribute_distributions_violin_by_cluster_and_group(attributes_val, clu
 
     # Add shared legend
     legend_elements = [
-        mpatches.Patch(facecolor=cluster_palette[0], label='Cluster 0'),
-        mpatches.Patch(facecolor=cluster_palette[1], label='Cluster 1'),
+        mpatches.Patch(facecolor=cluster_palette[0], label='Left'),
+        mpatches.Patch(facecolor=cluster_palette[1], label='Right'),
     ]
 
     fig.legend(
@@ -345,13 +345,13 @@ def plot_attribute_distributions_violin_by_cluster_and_group(attributes_val, clu
         loc='lower center',
         ncol=2,
         frameon=False,
-        fontsize=12,
+        fontsize=18,
         title="Cluster",
-        title_fontsize=13,
-        bbox_to_anchor=(0.5, -0.02)
+        title_fontsize=20,
+        bbox_to_anchor=(0.5, -0.08)
     )
 
-    plt.tight_layout(rect=[0, 0.05, 1, 1])
+    plt.tight_layout(rect=[0, 0.1, 1, 1])
     save_path = f"{path_to_save}/{prefix}_violin_by_cluster_and_group_split.png"
     plt.savefig(save_path, dpi=300, bbox_inches="tight")
     plt.close()
@@ -363,8 +363,6 @@ def visualize_umap(features_train, features_val, labels_train, labels_val, pred_
                    label_lungRADS_ordered, path_to_save_outputs_umap, n_components=3):
 
     print("Standardizing features using training set...")
-
-    # Standardize
     scaler = StandardScaler()
     scaler.fit(features_train)
     features_train_scaled = scaler.transform(features_train)
@@ -374,25 +372,124 @@ def visualize_umap(features_train, features_val, labels_train, labels_val, pred_
     labels_val = labels_val.squeeze()
     lungRADS_str = label_lungRADS_ordered.astype(str)
 
-    # Lung-RADS color map (high contrast)
+    # --- Definitions ---
     lung_rads_labels = ['1', '2', '3', '4A', '4B']
     lung_rads_colors = {
-        '1': '#006400',   # dark green
-        '2': '#556B2F',   # olive green (better contrast than lime)
-        '3': '#FFC000',   # deep yellow-orange
-        '4A': '#FF4500',  # vivid orange-red
-        '4B': '#B22222'   # firebrick red
+        '1': '#13bbaf',
+        '2': '#048243',
+        '3': '#FFC000',
+        '4A': '#FF4500',
+        '4B': '#B22222'
     }
-
-    # Marker shapes for predicted class
+    true_label_colors = ["#2ca02c", "#ff7f0e", "#d62728"]  # green, orange, red
+    true_label_names = ["Benign (0)", "Pre-LC (1)", "Malignant (2)"]
     markers = ["o", "s", "X"]
     pred_labels = ["Benign (0)", "Indeterminate (1)", "Malignant (2)"]
 
-    # Marker sizes for true label (benign vs malignant)
-    label_sizes = {
-        0: 20,
-        2: 70
-    }
+    print("Computing UMAP...")
+    reducer_umap = umap.UMAP(n_neighbors=80, min_dist=0.1, metric="euclidean", n_components=n_components, random_state=1)
+    reducer_umap.fit(features_train_scaled)
+    embedding_umap = reducer_umap.transform(features_val_scaled)
+
+    print("Computing t-SNE...")
+    reducer_tsne = TSNE(n_components=n_components, perplexity=20, learning_rate=500, random_state=1)
+    embedding_tsne = reducer_tsne.fit_transform(features_val_scaled)
+
+    def plot_scatter(ax, embedding, color_array, title):
+        for cls in np.unique(labels_val):
+            for pred in np.unique(pred_mal_val):
+                idx = (labels_val == cls) & (pred_mal_val == pred)
+                ax.scatter(
+                    embedding[idx, 0],
+                    embedding[idx, 1],
+                    c=color_array[idx],
+                    marker=markers[int(pred)],
+                    s=50, # marker size
+                    alpha=0.75,
+                    edgecolor='k',
+                    linewidth=0.4
+                )
+        # ax.set_title(title)
+        ax.tick_params(axis='both', which='major', labelsize=18)
+
+    color_legend_lungrads = [Line2D([0], [0], marker='o', color='w', label=f"Lung-RADS {rad}",
+                                    markerfacecolor=lung_rads_colors[rad], markersize=14)
+                             for rad in lung_rads_labels]
+    color_legend_true = [Line2D([0], [0], marker='o', color='w', label=lbl,
+                                markerfacecolor=clr, markersize=14)
+                         for lbl, clr in zip(true_label_names, true_label_colors)]
+    shape_legend = [Line2D([0], [0], marker=m, color='k', label=lbl,
+                           markerfacecolor='white', markersize=14)
+                    for m, lbl in zip(markers, pred_labels)]
+
+    def add_legends(fig, color_legend, shape_legend, top=0.97):
+        fig.legend(handles=color_legend,
+                   loc='upper center',
+                   bbox_to_anchor=(0.30, top),
+                   frameon=False,
+                   fontsize=18,
+                   title="Color", title_fontsize=20)
+        fig.legend(handles=shape_legend,
+                   loc='upper center',
+                   bbox_to_anchor=(0.70, top),
+                   frameon=False,
+                   fontsize=18,
+                   title="Prediction", title_fontsize=20)
+
+    fig, ax = plt.subplots(figsize=(10, 10))
+    sns.set_context("paper")
+    color_array = np.array([lung_rads_colors[val] for val in lungRADS_str])
+    plot_scatter(ax, embedding_umap, color_array, "UMAP - Lung-RADS Color")
+    add_legends(fig, color_legend_lungrads, shape_legend, top=1.00)
+    plt.tight_layout(rect=[0, 0, 1, 0.75])
+    plt.savefig(f"{path_to_save_outputs_umap}/UMAP_P-ELCAP_LungRADS_PredShape.png", dpi=300)
+    plt.close()
+
+    fig, ax = plt.subplots(figsize=(10, 10))
+    plot_scatter(ax, embedding_tsne, color_array, "t-SNE - Lung-RADS Color")
+    add_legends(fig, color_legend_lungrads, shape_legend, top=1.00)
+    plt.tight_layout(rect=[0, 0, 1, 0.75])
+    plt.savefig(f"{path_to_save_outputs_umap}/tSNE_P-ELCAP_LungRADS_PredShape.png", dpi=300)
+    plt.close()
+
+    fig, ax = plt.subplots(figsize=(10, 10))
+    color_array = np.array([true_label_colors[int(lbl)] for lbl in labels_val])
+    plot_scatter(ax, embedding_umap, color_array, "UMAP - True Label Color")
+    add_legends(fig, color_legend_true, shape_legend)
+    plt.tight_layout(rect=[0, 0, 1, 0.80])
+    plt.savefig(f"{path_to_save_outputs_umap}/UMAP_P-ELCAP_TrueLabel_PredShape.png", dpi=300)
+    plt.close()
+
+    fig, ax = plt.subplots(figsize=(10, 10))
+    plot_scatter(ax, embedding_tsne, color_array, "t-SNE - True Label Color")
+    add_legends(fig, color_legend_true, shape_legend)
+    plt.tight_layout(rect=[0, 0, 1, 0.80])
+    plt.savefig(f"{path_to_save_outputs_umap}/tSNE_P-ELCAP_TrueLabel_PredShape.png", dpi=300)
+    plt.close()
+
+    print("All plots saved.")
+    return embedding_umap, embedding_tsne
+
+
+
+def visualize_umap_original(features_train, features_val, labels_train, labels_val,
+                            pred_mal_val, path_to_save_outputs_umap, n_components=3):
+    print("Standardizing UMAP features using training set...")
+
+    # Fit StandardScaler ONLY on training data
+    scaler = StandardScaler()
+    scaler.fit(features_train)
+    features_train_scaled = scaler.transform(features_train)
+    features_val_scaled = scaler.transform(features_val)
+
+    # Setup
+    labels_val = labels_val.squeeze()
+    pred_mal_val = pred_mal_val.squeeze()
+    unique_classes = np.unique(labels_val)
+
+    colors = ["#2ca02c", "#ff7f0e", "#d62728"]  # green, orange, red
+    class_labels = ["Benign (0)", "Indeterminate (1)", "Malignant (2)"]
+    markers = ["o", "s", "X"]
 
     # ---------- UMAP ----------
     print("Computing UMAP...")
@@ -410,65 +507,52 @@ def visualize_umap(features_train, features_val, labels_train, labels_val, pred_
     fig, ax = plt.subplots(figsize=(10, 10))
     sns.set_context("paper")
 
-    for rad in lung_rads_labels:
-        for pred_cls in [0, 1, 2]:
-            idx = (lungRADS_str == rad) & (pred_mal_val == pred_cls)
-            if np.any(idx):
-                sizes = [label_sizes.get(int(lbl), 40) for lbl in labels_val[idx]]
-                ax.scatter(
-                    embedding_umap[idx, 0],
-                    embedding_umap[idx, 1],
-                    c=lung_rads_colors[rad],
-                    marker=markers[pred_cls],
-                    s=sizes,
-                    alpha=0.75,
-                    edgecolor='k',
-                    linewidth=0.4
-                )
+    for true_cls in unique_classes:
+        for pred_cls in unique_classes:
+            idx = (labels_val == true_cls) & (pred_mal_val == pred_cls)
+            ax.scatter(
+                embedding_umap[idx, 0],
+                embedding_umap[idx, 1],
+                c=colors[int(true_cls)],
+                marker=markers[int(pred_cls)],
+                s=50, # marker size
+                alpha=0.75,
+                edgecolor='k',
+                linewidth=0.4
+            )
 
-    # Legends
+    # --- Color legend (True label)
     color_legend = [
-        Line2D([0], [0], marker='o', color='w', label=f"Lung-RADS {rad}",
-               markerfacecolor=lung_rads_colors[rad], markersize=10)
-        for rad in lung_rads_labels
-    ]
-    shape_legend = [
-        Line2D([0], [0], marker=markers[i], color='k',
-               label=f"Prediction: {pred_labels[i]}",
-               markerfacecolor='white', markersize=10)
+        Line2D([0], [0], marker='o', color='w', label=class_labels[i],
+               markerfacecolor=colors[i], markersize=14)
         for i in range(3)
     ]
-    size_legend = [
-        Line2D([0], [0], marker='o', color='k', label="True: Benign (0)",
-               markerfacecolor='gray', markersize=6),
-        Line2D([0], [0], marker='o', color='k', label="True: Malignant (2)",
-               markerfacecolor='gray', markersize=11)
+
+    # --- Shape legend (Prediction)
+    shape_legend = [
+        Line2D([0], [0], marker=markers[i], color='k', label=f"{class_labels[i]}",
+               markerfacecolor='white', markersize=14)
+        for i in range(3)
     ]
 
+    # --- Place legends
     fig.legend(handles=color_legend,
                loc='upper center',
-               bbox_to_anchor=(0.22, 1.10),
+               bbox_to_anchor=(0.30, 1.00),
                frameon=False,
-               fontsize=13,
-               title="Lung-RADS", title_fontsize=14)
+               fontsize=18,
+               title="True Label", title_fontsize=20)
 
     fig.legend(handles=shape_legend,
                loc='upper center',
-               bbox_to_anchor=(0.5, 1.10),
+               bbox_to_anchor=(0.70, 1.00),
                frameon=False,
-               fontsize=13,
-               title="Prediction", title_fontsize=14)
+               fontsize=18,
+               title="Prediction", title_fontsize=20)
 
-    fig.legend(handles=size_legend,
-               loc='upper center',
-               bbox_to_anchor=(0.78, 1.10),
-               frameon=False,
-               fontsize=13,
-               title="True Label", title_fontsize=14)
-
-    ax.tick_params(axis='both', which='major', labelsize=16)
-    plt.tight_layout(rect=[0, 0, 1, 0.85])
-    save_path_umap = f"{path_to_save_outputs_umap}/UMAP_LungRADS_PredShape_noIndet.png"
+    ax.tick_params(axis='both', which='major', labelsize=18)
+    plt.tight_layout(rect=[0, 0, 1, 0.80])
+    save_path_umap = f"{path_to_save_outputs_umap}/UMAP_LIDC_LabelColor_PredShape.png"
     plt.savefig(save_path_umap, dpi=300)
     plt.close()
     print(f"UMAP plot saved at {save_path_umap}")
@@ -487,147 +571,38 @@ def visualize_umap(features_train, features_val, labels_train, labels_val, pred_
     fig, ax = plt.subplots(figsize=(10, 10))
     sns.set_context("paper")
 
-    for rad in lung_rads_labels:
-        for pred_cls in [0, 1, 2]:
-            idx = (lungRADS_str == rad) & (pred_mal_val == pred_cls)
-            if np.any(idx):
-                sizes = [label_sizes.get(int(lbl), 40) for lbl in labels_val[idx]]
-                ax.scatter(
-                    embedding_tsne[idx, 0],
-                    embedding_tsne[idx, 1],
-                    c=lung_rads_colors[rad],
-                    marker=markers[pred_cls],
-                    s=sizes,
-                    alpha=0.75,
-                    edgecolor='k',
-                    linewidth=0.4
-                )
-
-    fig.legend(handles=color_legend,
-               loc='upper center',
-               bbox_to_anchor=(0.22, 1.10),
-               frameon=False,
-               fontsize=13,
-               title="Lung-RADS", title_fontsize=14)
-
-    fig.legend(handles=shape_legend,
-               loc='upper center',
-               bbox_to_anchor=(0.5, 1.10),
-               frameon=False,
-               fontsize=13,
-               title="Prediction", title_fontsize=14)
-
-    fig.legend(handles=size_legend,
-               loc='upper center',
-               bbox_to_anchor=(0.78, 1.10),
-               frameon=False,
-               fontsize=13,
-               title="True Label", title_fontsize=14)
-
-    ax.tick_params(axis='both', which='major', labelsize=16)
-    plt.tight_layout(rect=[0, 0, 1, 0.85])
-    save_path_tsne = f"{path_to_save_outputs_umap}/tSNE_LungRADS_PredShape_noIndet.png"
-    plt.savefig(save_path_tsne, dpi=300)
-    plt.close()
-    print(f"t-SNE plot saved at {save_path_tsne}")
-
-    return embedding_umap, embedding_tsne
-
-
-def visualize_umap_original(features_train, features_val, labels_train, labels_val, pred_mal_val, path_to_save_outputs_umap, n_components=3):
-    print("Standardizing UMAP features using training set...")
-
-    # Fit StandardScaler ONLY on training data
-    scaler = StandardScaler()
-    scaler.fit(features_train)
-    features_train_scaled = scaler.transform(features_train)
-    features_val_scaled = scaler.transform(features_val)
-
-    # Setup
-    labels_val = labels_val.squeeze()
-    pred_mal_val = pred_mal_val.squeeze()
-    unique_classes = np.unique(labels_val)
-    colors = ["green", "orange", "red"]
-    class_labels = ["Benign (0)", "Indeterminate (1)", "Malignant (2)"]
-    markers = ["o", "s", "X"]  # For pred 0, 1, 2
-
-    # ---------- UMAP ----------
-    print("Computing UMAP...")
-    reducer_umap = umap.UMAP(
-        n_neighbors=80,
-        min_dist=0.1,
-        metric="euclidean",
-        n_components=n_components,
-        random_state=1
-    )
-    reducer_umap.fit(features_train_scaled)
-    embedding_umap = reducer_umap.transform(features_val_scaled)
-    print(f"UMAP done. Shape: {embedding_umap.shape}")
-
-    plt.figure(figsize=(8, 6))
     for true_cls in unique_classes:
         for pred_cls in unique_classes:
             idx = (labels_val == true_cls) & (pred_mal_val == pred_cls)
-            plt.scatter(
-                embedding_umap[idx, 0],
-                embedding_umap[idx, 1],
-                c=colors[int(true_cls)],
-                marker=markers[int(pred_cls)],
-                alpha=0.7,
-                edgecolor='k',
-                linewidth=0.2
-            )
-
-    # Legend
-    legend_elements = []
-    for i, cls_label in enumerate(class_labels):
-        legend_elements.append(Line2D([0], [0], marker='o', color='w',
-                                      label=f"True: {cls_label}",
-                                      markerfacecolor=colors[i], markersize=8))
-    for i, shape in enumerate(markers):
-        legend_elements.append(Line2D([0], [0], marker=shape, color='k',
-                                      label=f"Pred: Class {i}",
-                                      markerfacecolor='white', markersize=8))
-    plt.legend(handles=legend_elements, loc="best", title="Legend")
-    plt.title("UMAP - Color: True Label, Shape: Prediction")
-    plt.xlabel("UMAP-1")
-    plt.ylabel("UMAP-2")
-    save_path_umap = f"{path_to_save_outputs_umap}/UMAP_LIDC_3n_components_LabelstrueColor_predShape.png"
-    plt.savefig(save_path_umap)
-    plt.close()
-    print(f"UMAP plot saved at {save_path_umap}")
-
-    # ---------- t-SNE ----------
-    print("Computing t-SNE...")
-    reducer_tsne = TSNE(
-        n_components=n_components,
-        perplexity=20,
-        learning_rate=500,
-        random_state=1
-    )
-    embedding_tsne = reducer_tsne.fit_transform(features_val_scaled)
-    print(f"t-SNE done. Shape: {embedding_tsne.shape}")
-
-    plt.figure(figsize=(8, 6))
-    for true_cls in unique_classes:
-        for pred_cls in unique_classes:
-            idx = (labels_val == true_cls) & (pred_mal_val == pred_cls)
-            plt.scatter(
+            ax.scatter(
                 embedding_tsne[idx, 0],
                 embedding_tsne[idx, 1],
                 c=colors[int(true_cls)],
                 marker=markers[int(pred_cls)],
-                alpha=0.7,
+                s=50, # marker size
+                alpha=0.75,
                 edgecolor='k',
-                linewidth=0.2
+                linewidth=0.4
             )
 
-    plt.legend(handles=legend_elements, loc="best", title="Legend")
-    plt.title("t-SNE - Color: True Label, Shape: Prediction")
-    plt.xlabel("t-SNE-1")
-    plt.ylabel("t-SNE-2")
-    save_path_tsne = f"{path_to_save_outputs_umap}/tSNE_LIDC_3n_components_LabelstrueColor_predShape.png"
-    plt.savefig(save_path_tsne)
+    fig.legend(handles=color_legend,
+               loc='upper center',
+               bbox_to_anchor=(0.30, 1.00),
+               frameon=False,
+               fontsize=18,
+               title="True Label", title_fontsize=20)
+
+    fig.legend(handles=shape_legend,
+               loc='upper center',
+               bbox_to_anchor=(0.70, 1.00),
+               frameon=False,
+               fontsize=18,
+               title="Prediction", title_fontsize=20)
+
+    ax.tick_params(axis='both', which='major', labelsize=18)
+    plt.tight_layout(rect=[0, 0, 1, 0.88])
+    save_path_tsne = f"{path_to_save_outputs_umap}/tSNE_LIDC_LabelColor_PredShape.png"
+    plt.savefig(save_path_tsne, dpi=300)
     plt.close()
     print(f"t-SNE plot saved at {save_path_tsne}")
 
@@ -779,7 +754,7 @@ if __name__ == "__main__":
     # filter patients where Group is False_Positive
     df_merged = df_merged[df_merged['Group'] != 'False_Positive']
     # if Cancer_Status is 1, then filer only if TimeYears_CT_blood is 0
-    keep_indeterminates=False # we consider indeterminates those diagnosed 1-3 years after the CT/blood collection
+    keep_indeterminates=True # we consider indeterminates those diagnosed 1-3 years after the CT/blood collection
     if keep_indeterminates:
         df_merged = df_merged[
             (df_merged['Cancer_Status'] == 0) |
@@ -868,7 +843,7 @@ if __name__ == "__main__":
     #     prefix="UMAP"
     # )
     # visual check
-    cluster_colors = np.where(cluster_labels == 0, 'red', 'green')  # 0 = red (left), 1 = green (right)
+    cluster_colors = np.where(cluster_labels == 1, 'red', 'green')  # 0 = green (left), 1 = red(right)
 
     plt.figure(figsize=(8, 6))
     plt.scatter(

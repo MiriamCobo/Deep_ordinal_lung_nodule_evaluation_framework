@@ -8,8 +8,8 @@ from matplotlib.ticker import MaxNLocator
 
 metrics=['accuracy', 'balanced_accuracy', 'mae', 'rmse', 'uoc_index', 'qwk']
 # read results dataframe for each of the models
-df_0attr = pd.read_csv('/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/NoAttrArch32_k7_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr0/Test/TestResultsLIDC_Model7May_LungAmbSD1_B256_crop32NoAttrArch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr0_split1_val_pat20testLIDC_bootstrap_metrics_ci.csv')
-df_10attr = pd.read_csv('/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/1AttrArch32_k7_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3/Test/TestResultsLIDC_Model8May_LungAmbSD1_B256_1PercAttrcrop32Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1_val_pat20testLIDC_bootstrap_metrics_ci.csv')
+df_0attr = pd.read_csv('/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/NoAttrArch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr0/Test/TestResultsLIDC_Model7May_LungAmbSD1_B256_crop32NoAttrArch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr0_split1_val_pat20testLIDC_bootstrap_metrics_ci.csv')
+df_10attr = pd.read_csv('/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/1AttrArch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3/Test/TestResultsLIDC_Model8May_LungAmbSD1_B256_1PercAttrcrop32Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1_val_pat20testLIDC_bootstrap_metrics_ci.csv')
 df_50attr = pd.read_csv('/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/5AttrArch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3/Test/TestResultsLIDC_Model8May_LungAmbSD1_B256_5PercAttrcrop32Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1_val_pat20testLIDC_bootstrap_metrics_ci.csv')
 df_100attr = pd.read_csv('/gpfs/projects/computacion/cobom/data/protoCapsExtension/OrdCaps_crop32_fromMarch25/Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3/Test/TestResultsLIDC_Model15April_LungAmbSD1_B256_crop32Arch32_k9_BN2RoutCyclicLR_AdamW_BetaCrossEntropyLosseta05_lambdaAttr3_split1_val_pat20testLIDC_bootstrap_metrics_ci.csv')
 
@@ -63,7 +63,7 @@ bar_width = 0.12
 index = np.arange(len(metrics)) * 1.05
 colors = sns.color_palette("colorblind", len(models))
 
-metrics_labels = ['Accuracy', 'B. Accuracy', 'MAE', 'RMSE', 'UOC', 'QKW']
+metrics_labels = ['Accuracy', 'B. Accuracy', 'MAE', 'RMSE', r'$A_{UOC}$', 'QWK']
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(18, 6), sharey=False, gridspec_kw={'width_ratios': [2, 1]})
 bar_width = 0.12
 colors = sns.color_palette("colorblind", len(models))
