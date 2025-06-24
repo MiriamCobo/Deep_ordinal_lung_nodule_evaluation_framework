@@ -3,6 +3,7 @@ from sklearn.metrics import (
     f1_score, confusion_matrix, roc_auc_score, roc_curve
 )
 import numpy as np
+import matplotlib.pyplot as plt
 
 def calculate_binary_metrics(y_true, y_pred_logits, threshold=0.5):
     """
@@ -41,7 +42,7 @@ def calculate_binary_metrics(y_true, y_pred_logits, threshold=0.5):
         "auc": auc
     }
 
-def metrics_at_fixed_sensitivity(y_true, y_scores, sensitivity_target=0.9):
+def metrics_at_fixed_sensitivity(y_true, y_scores, sensitivity_target=0.9, path_to_save_roc_curve=None):
     """
     Computes metrics at the threshold that yields the closest sensitivity to the target.
     """
@@ -63,6 +64,20 @@ def metrics_at_fixed_sensitivity(y_true, y_scores, sensitivity_target=0.9):
         auc = roc_auc_score(y_true, y_scores)
     except ValueError:
         auc = float('nan')
+
+    if path_to_save_roc_curve:
+        plt.figure(figsize=(6, 6))
+        plt.plot(fpr, tpr, label=f'ROC curve (AUC = {auc:.2f})')
+        plt.axhline(y=sensitivity_target, color='grey', linestyle='--', label=f'Target Sensitivity = {sensitivity_target}')
+        plt.axvline(x=fpr[idx], color='red', linestyle='--', label=f'Threshold = {selected_threshold:.3f}')
+        plt.xlabel('False Positive Rate')
+        plt.ylabel('True Positive Rate (Sensitivity)')
+        plt.title('ROC Curve with Sensitivity Threshold')
+        plt.legend(loc='lower right')
+        plt.grid(True)
+        plt.tight_layout()
+        plt.savefig(path_to_save_roc_curve)
+        plt.close()
 
     return {
         "threshold_at_fixed_sensitivity": selected_threshold,

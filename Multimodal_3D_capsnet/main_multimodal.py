@@ -18,7 +18,9 @@ from sklearn.metrics import (
     accuracy_score, balanced_accuracy_score, recall_score, precision_score,
     f1_score, confusion_matrix, roc_auc_score
 )
-
+import shap
+import matplotlib.pyplot as plt
+import glob
 
 class MultimodalDataset(torch.utils.data.Dataset):
     def __init__(self, image_emb, protein_emb, labels, ids):
@@ -115,6 +117,7 @@ if __name__ == "__main__":
     print(f"Number of patients with more than one image embedding: {multi_emb_patients}")
 
     all_metrics = []
+    all_metrics_09_sensitivity = []
     false_positive_predictions = {}
 
     for fold in range(n_folds):
@@ -257,15 +260,18 @@ if __name__ == "__main__":
         test_metrics["metric_type"] = "default"
         # metrics at fixed sensitivity threshold
         y_true = df_preds_test["GT_label"].values
-        y_scores = df_preds_test["pred"].values
+        y_pred_logits = df_preds_test["pred"].values
         # Compute metrics at fixed sensitivity of 0.9
-        results_fixed_sens = metrics_at_fixed_sensitivity(y_true, y_scores, sensitivity_target=0.9)
-        metrics_09 = results_fixed_sens["metrics"]
-        metrics_09["threshold_used"] = results_fixed_sens["threshold"]
+        metrics_09 = metrics_at_fixed_sensitivity(y_true, y_pred_logits, sensitivity_target=0.9, path_to_save_roc_curve=os.path.join(config_args.path_to_save_outputs, "Test", f"roc_curve_{config_args.name_output_file}_fold{fold}.png"))
+        all_metrics_09_sensitivity.append(metrics_09)
+        metrics_09["threshold_used"] = metrics_09.pop("threshold_at_fixed_sensitivity")
         metrics_09["metric_type"] = "sensitivity_0.9"
         # Print or log the results
-        for metric_name, value in results_fixed_sens.items():
-            print(f"{metric_name}: {value:.4f}")
+        for metric_name, value in metrics_09.items():
+            if isinstance(value, (float, int)):
+                print(f"{metric_name}: {value:.4f}")
+            else:
+                print(f"{metric_name}: {value}")
         # Combine into a DataFrame
         df_metrics_all = pd.DataFrame([test_metrics, metrics_09])
         df_metrics_all.to_csv(os.path.join(config_args.path_to_save_outputs, "Test", f"test_metrics_{config_args.name_output_file}_fold{fold}.csv"), index=False)
@@ -286,15 +292,179 @@ if __name__ == "__main__":
         false_positive_predictions[fold] = {"LC": int(count_pos), "Benign": int(count_neg)}
         sys.stdout.flush()
 
+        print("Shap values for fold", fold)
+        # compute shap values
+        model.eval()
+        model.cpu()
+        # columns names
+        n_img_feats = np.stack(train_df["image_emb"].values).shape[1]
+        n_prot_feats = len(prot_cols)
+
+        # Define image and protein feature names
+        image_feature_names = [f"img_{i}" for i in range(n_img_feats)]
+        protein_feature_names = prot_cols.tolist()  # Already valid names from the dataframe
+
+        # Concatenate to form full feature name list
+        feature_names = image_feature_names + protein_feature_names
+
+        # inputs
+        X_train = pd.DataFrame(np.concatenate([np.stack(train_df["image_emb"].values), train_df[prot_cols].values], axis=1),
+                        columns=feature_names)
+        X_val = pd.DataFrame(np.concatenate([np.stack(val_df["image_emb"].values), val_df[prot_cols].values], axis=1),
+                            columns=feature_names)
+        X_test = pd.DataFrame(np.concatenate([np.stack(test_df["image_emb"].values), test_df[prot_cols].values], axis=1),
+                            columns=feature_names)
+
+        # Define a prediction function wrapper for SHAP
+        def model_predict(X_numpy):
+            X_tensor = torch.tensor(X_numpy, dtype=torch.float32)
+            with torch.no_grad():
+                img_part = X_tensor[:, :np.stack(test_df["image_emb"].values).shape[1]]
+                prot_part = X_tensor[:, np.stack(test_df["image_emb"].values).shape[1]:]
+                preds = model(img_part, prot_part).cpu().numpy()
+            return preds
+
+        # Create the KernelExplainer
+        explainer = shap.KernelExplainer(model_predict, X_train)
+
+        # Compute SHAP values for the full test set
+        shap_values = explainer.shap_values(X_test)
+
+        # Save the SHAP values
+        shap_output_path = os.path.join(config_args.path_to_save_outputs, "Test")
+        os.makedirs(shap_output_path, exist_ok=True)
+
+        # Create summary dataframe
+        mean_abs_shap = np.abs(shap_values).mean(axis=0)
+        shap_summary_df = pd.DataFrame({
+            "mean_abs_shap": mean_abs_shap,
+            "feature_name": X_test.columns.tolist(),
+            "feature_type": ["image"] * np.stack(test_df["image_emb"].values).shape[1] + ["protein"] * len(prot_cols),
+            "feature_index": list(range(X_test.shape[1]))
+        })
+
+        # Normalize SHAP values
+        total_shap = mean_abs_shap.sum()
+        if total_shap == 0:
+            print(f"[WARNING] Total SHAP sum is zero in fold {fold}")
+            relative_importance_all = np.zeros_like(mean_abs_shap)
+        else:
+            relative_importance_all = mean_abs_shap / total_shap
+
+        # Añadir columna de importancia relativa al DataFrame
+        shap_summary_df["relative_importance"] = relative_importance_all
+
+        # Guardar SHAP summary con importancia relativa
+        shap_summary_df.sort_values(by="relative_importance", ascending=False).to_csv(
+            os.path.join(shap_output_path, f"shap_kernel_summary_relative_test_{config_args.name_output_file}_fold{fold}.csv"),
+            index=False
+        )
+
+        # Save summary
+        shap_summary_df.to_csv(os.path.join(shap_output_path, f"shap_kernel_summary_test_{config_args.name_output_file}_fold{fold}.csv"), index=False)
+
+        # top_n = 20
+        # top_features = shap_summary_df.sort_values(by="mean_abs_shap", ascending=False).head(top_n)
+        # plt.figure(figsize=(10, 6))
+        # bars = plt.barh(top_features["feature_name"], top_features["mean_abs_shap"], color=["#1f77b4" if t == "image" else "#ff7f0e" for t in top_features["feature_type"]])
+        # plt.xlabel("Mean |SHAP value|")
+        # plt.title(f"Top {top_n} Feature Contributions (Fold {fold})")
+        # plt.gca().invert_yaxis()  # Highest bar on top
+        # plt.tight_layout()
+        # plt.grid(True, axis='x', linestyle='--', alpha=0.5)
+        # # Save plot
+        # plot_path = os.path.join(shap_output_path, f"shap_kernel_barplot_test_{config_args.name_output_file}_fold{fold}.png")
+        # plt.savefig(plot_path)
+        # plt.close()
+
+        # Plot summary plot (beeswarm)
+        plt.figure()
+        shap.summary_plot(shap_values, X_test, show=False, max_display=30)
+        plt.tight_layout()
+        plt.savefig(os.path.join(shap_output_path, f"shap_summary_plot_test_{config_args.name_output_file}_fold{fold}.png"))
+        plt.close()
+
+        # Plot bar plot
+        plt.figure()
+        shap.summary_plot(shap_values, X_test, plot_type="bar", show=False, max_display=30)
+        plt.tight_layout()
+        plt.savefig(os.path.join(shap_output_path, f"shap_bar_plot_test_{config_args.name_output_file}_fold{fold}.png"))
+        plt.close()
+
+        # Select one example for the decision plot
+        # sample_index = 0
+        # base_value = shap_values.mean()
+        # sample_shap_values = shap_values[sample_index]
+        # sample_features = X_test.iloc[sample_index]
+
+        # plt.figure()
+        # shap.decision_plot(base_value, sample_shap_values, feature_names=X_test.columns.tolist(), feature_display_range=slice(None), show=False)
+        # plt.tight_layout()
+        # plt.savefig(os.path.join(shap_output_path, f"shap_decision_plot_test_{config_args.name_output_file}_fold{fold}.png"))
+        # plt.close()
+
+
     print("\n=== Final Results ===")
+    print("All metrics across for default threshold:", config_args.threshold)
     metrics_df = pd.DataFrame(all_metrics)
-    mean_metrics = metrics_df.mean()
-    std_metrics = metrics_df.std()
-    print("Mean metrics:\n", mean_metrics)
-    print("Std metrics:\n", std_metrics)
+    mean_metrics = metrics_df.mean(numeric_only=True)
+    std_metrics = metrics_df.std(numeric_only=True)
+    for metric in mean_metrics.index:
+        print(f"{metric}: {mean_metrics[metric]:.3f} ± {std_metrics[metric]:.3f}")
+
+
+    print("\nAll metrics at fixed sensitivity of 0.9:")
+    metrics_09_df = pd.DataFrame(all_metrics_09_sensitivity)
+    mean_metrics_09 = metrics_09_df.mean(numeric_only=True)
+    std_metrics_09 = metrics_09_df.std(numeric_only=True)
+    for metric in mean_metrics_09.index:
+        print(f"{metric}: {mean_metrics_09[metric]:.3f} ± {std_metrics_09[metric]:.3f}")
 
     print("\nFalse Positive predictions by fold:")
     for fold, counts in false_positive_predictions.items():
         print(f"Fold {fold}: {counts['LC']} lung cancer, {counts['Benign']} benign nodules")
 
+    print("\nSHAP values across folds")
+    shap_csvs = glob.glob(os.path.join(config_args.path_to_save_outputs, "Test", f"shap_kernel_summary_relative_test_{config_args.name_output_file}_fold*.csv"))
+
+    # all dataframes
+    all_shap_dfs = []
+
+    for csv_path in shap_csvs:
+        df = pd.read_csv(csv_path)
+        all_shap_dfs.append(df[["feature_name", "relative_importance"]].set_index("feature_name"))
+
+    # get average
+    shap_matrix = pd.concat(all_shap_dfs, axis=1)
+    shap_matrix.columns = [f"fold_{i}" for i in range(len(shap_csvs))]
+    shap_matrix["mean_relative_importance"] = shap_matrix.mean(axis=1)
+    shap_matrix["std_relative_importance"] = shap_matrix.std(axis=1)
+
+    # order by importance
+    shap_matrix_sorted = shap_matrix.sort_values("mean_relative_importance", ascending=False)
+
+    # save ranking
+    shap_matrix_sorted.to_csv(os.path.join(config_args.path_to_save_outputs, "Test", f"global_shap_feature_ranking_{config_args.name_output_file}.csv"))
+    top_n_features = 50  # Number of top features to display
+    top_features = shap_matrix_sorted.head(top_n_features)
+
+    # Crear el gráfico de barras vertical con errores estándar
+    plt.figure(figsize=(12, 6))
+    bars = plt.bar(
+        range(len(top_features)),
+        top_features["mean_relative_importance"],  # <-- nombre correcto
+        yerr=top_features["std_relative_importance"],  # <-- nombre correcto
+        capsize=4,
+        tick_label=top_features.index  # El índice es 'feature_name'
+    )
+
+    plt.xticks(rotation=90)
+    plt.ylabel("Relative SHAP Importance")
+    plt.title(f"Top {top_n_features} normalized SHAP values")
+    plt.grid(axis="y", linestyle="--", alpha=0.6)
+    plt.tight_layout()
+
+    plt.savefig(os.path.join(shap_output_path, f"global_shap_bar_plot_test_{config_args.name_output_file}.png"))
+    plt.close()
+    
     sys.stdout.close()
