@@ -1,7 +1,8 @@
 import torch
 from collections import defaultdict
 import numpy as np
-from metrics import calculate_binary_metrics
+import pandas as pd
+from multimodal_model.metrics import calculate_binary_metrics
 
 def evaluate_model(model, test_loader, device):
     model.eval()
@@ -16,17 +17,33 @@ def evaluate_model(model, test_loader, device):
 
             for pid, pred, true in zip(ids, output, label):
                 patient_outputs[pid].append(pred)
-                patient_labels[pid] = true  # all instances for a patient should have the same label
+                if pid in patient_labels:
+                    if patient_labels[pid] != true:
+                            print(f"[WARNING] Inconsistent label for patient {pid}: existing {patient_labels[pid]}, new {true}")
+                else:
+                    patient_labels[pid] = true
 
     # Aggregate by max prediction
     final_preds = []
     final_targets = []
+    final_ids = []
     for pid in patient_outputs:
         max_pred = max(patient_outputs[pid])
         final_preds.append(max_pred)
         final_targets.append(patient_labels[pid])
+        final_ids.append(pid)
 
     final_preds = np.array(final_preds)
     final_targets = np.array(final_targets)
 
-    return calculate_binary_metrics(final_targets, final_preds)
+    # Compute metrics
+    metrics = calculate_binary_metrics(final_targets, final_preds)
+
+    # Create dataframe of predictions
+    df_preds = pd.DataFrame({
+        "ID_proteinData": final_ids,
+        "GT_label": final_targets,
+        "pred": final_preds
+    })
+
+    return metrics, df_preds

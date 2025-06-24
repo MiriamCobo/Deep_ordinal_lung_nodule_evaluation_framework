@@ -1,4 +1,5 @@
 import torch.nn as nn
+import torch
 
 class MultimodalFCNN(nn.Module):
     def __init__(self, image_emb_dim, tabular_dim, hidden_dim_1=64, hidden_dim_2=16):
