@@ -91,3 +91,53 @@ def metrics_at_fixed_sensitivity(y_true, y_scores, sensitivity_target=0.9, path_
         "balanced_accuracy": balanced_accuracy,
         "auc": auc
     }
+
+def metrics_at_youden_index(y_true, y_scores, path_to_save_roc_curve=None):
+    """
+    Computes metrics at the threshold that maximizes Youden's Index (sensitivity + specificity - 1).
+    """
+    fpr, tpr, thresholds = roc_curve(y_true, y_scores)
+    youden_index = tpr - fpr
+    idx = np.argmax(youden_index)
+    selected_threshold = thresholds[idx]
+
+    y_pred = (y_scores >= selected_threshold).astype(int)
+
+    accuracy = accuracy_score(y_true, y_pred)
+    balanced_accuracy = balanced_accuracy_score(y_true, y_pred)
+    precision = precision_score(y_true, y_pred)
+    f1_sc = f1_score(y_true, y_pred)
+    tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
+    specificity = tn / (tn + fp) if (tn + fp) > 0 else 0
+    npv = tn / (tn + fn) if (tn + fn) > 0 else 0
+
+    try:
+        auc = roc_auc_score(y_true, y_scores)
+    except ValueError:
+        auc = float('nan')
+
+    if path_to_save_roc_curve:
+        plt.figure(figsize=(6, 6))
+        plt.plot(fpr, tpr, label=f'ROC curve (AUC = {auc:.2f})')
+        plt.axhline(y=tpr[idx], color='grey', linestyle='--', label=f'Sensitivity = {tpr[idx]:.2f}')
+        plt.axvline(x=fpr[idx], color='green', linestyle='--', label=f'Youden Threshold = {selected_threshold:.3f}')
+        plt.xlabel('False Positive Rate')
+        plt.ylabel('True Positive Rate (Sensitivity)')
+        plt.title("ROC Curve with Youden's Index Threshold")
+        plt.legend(loc='lower right')
+        plt.grid(True)
+        plt.tight_layout()
+        plt.savefig(path_to_save_roc_curve)
+        plt.close()
+
+    return {
+        "threshold_at_youden_index": selected_threshold,
+        "actual_sensitivity": tpr[idx],
+        "specificity": specificity,
+        "precision": precision,
+        "NPV": npv,
+        "f1_score": f1_sc,
+        "accuracy": accuracy,
+        "balanced_accuracy": balanced_accuracy,
+        "auc": auc
+    }
