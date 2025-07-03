@@ -1,0 +1,630 @@
+import pandas as pd
+import numpy as np
+from sklearn.preprocessing import MinMaxScaler
+import torch
+import sys
+from torch.utils.data import Dataset, DataLoader
+from multimodal_model.FCC_model import ImageOnlyFCNN
+from multimodal_model.train import train_one_epoch
+from multimodal_model.test import evaluate_model
+from multimodal_model.metrics import calculate_binary_metrics, metrics_at_fixed_sensitivity, metrics_at_youden_index
+import os
+import copy
+import torch.optim as optim
+import logging
+import matplotlib.pyplot as plt
+from collections import defaultdict, Counter
+from sklearn.metrics import (
+    accuracy_score, balanced_accuracy_score, recall_score, precision_score,
+    f1_score, confusion_matrix, roc_auc_score
+)
+import shap
+import matplotlib.pyplot as plt
+import glob
+import seaborn as sns
+import matplotlib.patches as mpatches
+
+class MultimodalDataset(torch.utils.data.Dataset):
+    def __init__(self, image_emb, protein_emb, labels, ids):
+        self.image_emb = torch.tensor(image_emb, dtype=torch.float32)
+        self.protein_emb = torch.tensor(protein_emb, dtype=torch.float32)
+        self.labels = torch.tensor(labels, dtype=torch.float32)
+        self.ids = ids
+
+    def __getitem__(self, idx):
+        return self.image_emb[idx], self.protein_emb[idx], self.labels[idx], self.ids[idx]
+
+    def __len__(self):
+        return len(self.labels)
+
+def make_loader(df, batch_size, shuffle=False):
+    img_emb = np.stack(df["image_emb"].values)
+    prot_cols = df_prot.columns.difference(["ID_proteinData", "Group", "GT_label", "image_emb"])
+    prot_emb = np.stack(df[prot_cols].values)
+    labels = df["GT_label"].astype(np.float32).values
+    ids = df["ID_proteinData"].tolist()
+    return DataLoader(MultimodalDataset(img_emb, prot_emb, labels, ids), batch_size=batch_size, shuffle=shuffle)
+
+if __name__ == "__main__":
+    import argparse
+    import os
+    import json
+    from types import SimpleNamespace
+
+    parser = argparse.ArgumentParser(description="Multimodal")
+    parser.add_argument('--config', type=str, default="config_imageOnly.json", help="Path to JSON config file")
+    args = parser.parse_args()
+    if os.path.exists(args.config):
+        with open(args.config, 'r') as f:
+            config_dict = json.load(f)
+            config_args = SimpleNamespace(**config_dict)
+    else:
+        raise FileNotFoundError(f"Config file not found at {args.config}")
+
+    for path in [
+        config_args.path_to_save_outputs,
+        f"{config_args.path_to_save_outputs}/Model",
+        f"{config_args.path_to_save_outputs}/Train",
+        f"{config_args.path_to_save_outputs}/Test",
+    ]:
+        os.makedirs(path, exist_ok=True)
+
+    sys.stdout = open(os.path.join(config_args.path_to_save_outputs, config_args.name_output_file), mode='w')
+    original_stdout = sys.stdout
+    print(config_args)
+
+    seed = 4
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed(seed)
+    np.random.seed(seed)
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    n_folds = 3
+
+    df_prot = pd.read_csv(config_args.path_to_protein_csv)
+    df_prot["GT_label"] = df_prot["Group"].replace({"Lung_Cancer": 1, "Benign_Nodules": 0})
+
+    df_fp = df_prot[df_prot["Group"] == "False_Positive"].copy()
+    df_prot = df_prot[df_prot["Group"].isin(["Lung_Cancer", "Benign_Nodules"])]
+    # print number of lung cancer and benign nodules in df_prot
+    print("Lung Cancer:", df_prot[df_prot["Group"] == "Lung_Cancer"].shape[0])
+    print("Benign Nodules:", df_prot[df_prot["Group"] == "Benign_Nodules"].shape[0])
+    print("False Positives:", df_fp.shape[0])
+    print("df_prot GT label distribution:", df_prot["GT_label"].value_counts())
+    print(df_prot["GT_label"].isna().sum())  # Count NaNs
+    print(df_prot["GT_label"].apply(type).value_counts())  # Check actual data types
+    print(df_prot["GT_label"].unique())  # See all unique values
+
+    emb_data = np.load(config_args.path_to_embeddings, allow_pickle=True)
+    id_to_emb = dict(zip(emb_data["patient_ids"], emb_data["features"]))
+    # ensure that patient_ids in df_prot and df_fp are in id_to_emb
+    df_prot["ID_proteinData"] = df_prot["ID_proteinData"].astype(str)
+    df_fp["ID_proteinData"] = df_fp["ID_proteinData"].astype(str)
+    print("Number of patient IDs in df_prot:", df_prot["ID_proteinData"].nunique())
+    print("Number of patient IDs in df_fp:", df_fp["ID_proteinData"].nunique())
+    print("Number of patient IDs in id_to_emb:", len(id_to_emb))
+
+    df_prot = df_prot[df_prot["ID_proteinData"].isin(id_to_emb)]
+    df_prot["image_emb"] = df_prot["ID_proteinData"].map(id_to_emb)
+    df_fp = df_fp[df_fp["ID_proteinData"].isin(id_to_emb)]
+    df_fp["image_emb"] = df_fp["ID_proteinData"].map(id_to_emb)
+    print("After filtering for patients with embeddings:")
+    print("---- Main Dataset ----")
+    print(df_prot["Group"].value_counts())
+    print("\n---- False Positive Dataset ----")
+    print(df_fp["Group"].value_counts())
+
+    emb_counts = Counter(emb_data["patient_ids"])
+    multi_emb_patients = sum(1 for pid, count in emb_counts.items() if count > 1)
+    print(f"Number of patients with more than one image embedding: {multi_emb_patients}")
+
+    all_metrics = []
+    all_metrics_youden = []
+    all_metrics_08_sensitivity = []
+    all_metrics_09_sensitivity = []
+    all_metrics_098_sensitivity = []
+    false_positive_predictions = {}
+
+    for fold in range(n_folds):
+        print(f"\n=== Fold {fold} ===")
+
+        fold_data = pd.read_csv(os.path.join(config_args.path_to_folds_csv, f"id2splitfold_{fold}.csv"))
+
+        # Get patient IDs per split
+        train_ids = fold_data[fold_data["split"] == "train"]["ID_proteinData"]
+        val_ids = fold_data[fold_data["split"] == "val"]["ID_proteinData"]
+        test_ids = fold_data[fold_data["split"] == "test"]["ID_proteinData"]
+
+        # Filter df_prot based on ID_proteinData
+        train_df = df_prot[df_prot["ID_proteinData"].isin(train_ids)]
+        val_df = df_prot[df_prot["ID_proteinData"].isin(val_ids)]
+        test_df = df_prot[df_prot["ID_proteinData"].isin(test_ids)]
+        # print number of benign and lung cancer samples in each split
+        print("Train set distribution:")
+        print(train_df["Group"].value_counts())
+        print("Validation set distribution:")
+        print(val_df["Group"].value_counts())
+        print("Test set distribution:")
+        print(test_df["Group"].value_counts())
+
+        # Fit scaler only on train protein features
+        prot_cols = df_prot.columns.difference(["ID_proteinData", "Group", "GT_label", "image_emb"])
+        scaler = MinMaxScaler(feature_range=(-0.5, 0.5))
+        train_df.loc[:, prot_cols] = scaler.fit_transform(train_df[prot_cols])
+        val_df.loc[:, prot_cols] = scaler.transform(val_df[prot_cols])
+        test_df.loc[:, prot_cols] = scaler.transform(test_df[prot_cols])
+
+        # === Compute pos_weight from training data ===
+        n_pos = (train_df["GT_label"] == 1).sum()
+        n_neg = (train_df["GT_label"] == 0).sum()
+
+        # Avoid division by zero
+        if n_pos == 0:
+            print("[WARNING] No positive samples in training data.")
+            pos_weight = torch.tensor([1.0], dtype=torch.float32).to(device)
+        else:
+            pos_weight = torch.tensor([n_neg / n_pos], dtype=torch.float32).to(device)
+        print("Pos weight:", pos_weight.item())
+
+        # ---- Compare value distributions between protein and image embeddings ----
+        # Protein stats (only training set, already scaled)
+        prot_values = train_df[prot_cols].values
+        prot_min = prot_values.min()
+        prot_max = prot_values.max()
+        prot_mean = prot_values.mean()
+
+        # Image embedding stats (extracting from list of arrays)
+        image_embeddings_train = np.stack(train_df["image_emb"].values)
+        img_emb_min = image_embeddings_train.min()
+        img_emb_max = image_embeddings_train.max()
+        img_emb_mean = image_embeddings_train.mean()
+
+        print("\n--- Value Comparison (Train Set) ---")
+        print(f"Protein Features -> Min: {prot_min:.4f}, Max: {prot_max:.4f}, Mean: {prot_mean:.4f}")
+        print(f"Image Embeddings -> Min: {img_emb_min:.4f}, Max: {img_emb_max:.4f}, Mean: {img_emb_mean:.4f}")
+
+        train_loader = make_loader(train_df, config_args.batch_size, shuffle=True)
+        val_loader = make_loader(val_df, config_args.batch_size, shuffle=False)
+        test_loader = make_loader(test_df, config_args.batch_size, shuffle=False)
+
+        image_emb_dim = next(iter(train_loader))[0].shape[1]
+        protein_emb_dim = next(iter(train_loader))[1].shape[1]
+        print(f"Image embedding dimension: {image_emb_dim}, Protein embedding dimension: {protein_emb_dim}")
+
+        model = ImageOnlyFCNN(image_emb_dim, protein_emb_dim).to(device)
+        optimizer = optim.Adam(model.parameters(), lr=1e-3)
+
+        history = {'epoch': [], 'train_loss': [], 'train_acc':[], 'train_auc': [], 'val_acc': [], 'val_auc': []}
+        best_acc = 0.0
+        patience = 20
+        patience_counter = 0
+
+        for epoch in range(1, config_args.epochs):
+            loss, train_preds, train_labels = train_one_epoch(model, train_loader, optimizer, pos_weight, device)
+            train_preds_binary = (train_preds > config_args.threshold).astype(int)
+            train_acc = accuracy_score(train_labels, train_preds_binary)
+            train_auc = roc_auc_score(train_labels, train_preds)
+            val_metrics, df_preds_val = evaluate_model(model, val_loader, device)
+            val_acc = val_metrics["accuracy"]
+            val_auc = val_metrics["auc"]
+
+            history['epoch'].append(epoch)
+            history['train_loss'].append(loss)
+            history['train_acc'].append(train_acc)
+            history['train_auc'].append(train_auc)
+            history['val_acc'].append(val_acc)
+            history['val_auc'].append(val_auc)
+
+            print(f"Epoch {epoch} - Train Loss: {loss:.4f} - Val Acc: {val_acc:.4f} - Val AUC: {val_auc:.4f}")
+
+            if val_acc > best_acc:
+                best_acc = val_acc
+                torch.save({
+                    'epoch': epoch,
+                    'model_state_dict': model.state_dict(),
+                    'optimizer_state_dict': optimizer.state_dict(),
+                    'best_val_accuracy': val_acc
+                }, os.path.join(config_args.path_to_save_outputs, "Model", f"model_{config_args.name_output_file}_fold{fold}.pth"))
+                patience_counter = 0
+                best_val_metrics = val_metrics
+                print("New best model saved")
+            else:
+                patience_counter += 1
+                print(f"Early stopping patience: {patience_counter}/{patience}")
+
+            if patience_counter >= patience:
+                print("Early stopping.")
+                break
+
+        # Save training plot
+        fig, axs = plt.subplots(1, 3, figsize=(18, 5))
+
+        # Training Loss
+        axs[0].plot(history['epoch'], history['train_loss'], label='Train Loss', color='blue')
+        axs[0].set_title("Training Loss")
+        axs[0].set_xlabel("Epoch")
+        axs[0].set_ylabel("Loss")
+        axs[0].legend()
+
+        # Accuracy
+        axs[1].plot(history['epoch'], history['train_acc'], label='Train Accuracy', color='blue')
+        axs[1].plot(history['epoch'], history['val_acc'], label='Val Accuracy', color='orange')
+        axs[1].set_title("Accuracy")
+        axs[1].set_xlabel("Epoch")
+        axs[1].set_ylabel("Accuracy")
+        axs[1].legend()
+
+        # AUC
+        axs[2].plot(history['epoch'], history['train_auc'], label='Train AUC', color='purple')
+        axs[2].plot(history['epoch'], history['val_auc'], label='Val AUC', color='green')
+        axs[2].set_title("AUC")
+        axs[2].set_xlabel("Epoch")
+        axs[2].set_ylabel("AUC")
+        axs[2].legend()
+
+        plt.tight_layout()
+        fig.savefig(os.path.join(config_args.path_to_save_outputs, "Train", f"train_val_curves_{config_args.name_output_file}_fold{fold}.png"))
+        plt.close(fig)
+
+        # Save best val metrics as CSV
+        pd.DataFrame([best_val_metrics]).to_csv(os.path.join(config_args.path_to_save_outputs, "Train", f"val_best_metrics_{config_args.name_output_file}_fold{fold}.csv"), index=False)
+
+        # Load best model for test
+        # checkpoint = torch.load(os.path.join(config_args.path_to_save_outputs, "Model", f"model_fold{fold}.pth"), map_location=device)
+        # model.load_state_dict(checkpoint['model_state_dict'])
+
+        test_metrics, df_preds_test = evaluate_model(model, test_loader, device)
+        # save df_preds_test to CSV indicating fold number
+        df_preds_test.to_csv(os.path.join(config_args.path_to_save_outputs, "Test", f"test_predictions_{config_args.name_output_file}_fold{fold}.csv"), index=False)
+        print("Test Metrics:", test_metrics)
+        all_metrics.append(test_metrics)
+        test_metrics["threshold_used"] = config_args.threshold
+        test_metrics["metric_type"] = "default"
+        # metrics at fixed sensitivity threshold
+        y_true = df_preds_test["GT_label"].values
+        y_pred_logits = df_preds_test["pred"].values
+        # comnpute metrics at youndens index
+        metrics_youden = metrics_at_youden_index(
+            y_true,
+            y_pred_logits,
+            path_to_save_roc_curve=os.path.join(config_args.path_to_save_outputs, "Test", f"roc_curve_youden_{config_args.name_output_file}_fold{fold}.png")
+        )
+        all_metrics_youden.append(metrics_youden)
+        # Mostrar
+        for metric_name, value in metrics_youden.items():
+            if isinstance(value, (float, int)):
+                print(f"[Youden] {metric_name}: {value:.4f}")
+            else:
+                print(f"[Youden] {metric_name}: {value}")
+        metrics_youden["metric_type"] = "youden_index"
+        metrics_youden["threshold_used"] = metrics_youden.pop("threshold_at_youden_index")
+        # Compute metrics at fixed sensitivity of 0.9
+        metrics_09 = metrics_at_fixed_sensitivity(y_true, y_pred_logits, sensitivity_target=0.9, path_to_save_roc_curve=os.path.join(config_args.path_to_save_outputs, "Test", f"roc_curve_{config_args.name_output_file}_fold{fold}.png"))
+        all_metrics_09_sensitivity.append(metrics_09)
+        metrics_09["threshold_used"] = metrics_09.pop("threshold_at_fixed_sensitivity")
+        metrics_09["metric_type"] = "sensitivity_0.9"
+        # Print or log the results
+        for metric_name, value in metrics_09.items():
+            if isinstance(value, (float, int)):
+                print(f"{metric_name}: {value:.4f}")
+            else:
+                print(f"{metric_name}: {value}")
+        # compute metrics at fixed sensitivity of 0.8
+        metrics_08 = metrics_at_fixed_sensitivity(y_true, y_pred_logits, sensitivity_target=0.8)
+        all_metrics_08_sensitivity.append(metrics_08)
+        metrics_08["threshold_used"] = metrics_08.pop("threshold_at_fixed_sensitivity")
+        metrics_08["metric_type"] = "sensitivity_0.8"
+        # Print or log the results
+        for metric_name, value in metrics_08.items():
+            if isinstance(value, (float, int)):
+                print(f"{metric_name}: {value:.4f}")
+            else:
+                print(f"{metric_name}: {value}")
+        # compute metrics at fixed sensitivity of 0.98
+        metrics_098 = metrics_at_fixed_sensitivity(y_true, y_pred_logits, sensitivity_target=0.98)
+        all_metrics_098_sensitivity.append(metrics_098)
+        metrics_098["threshold_used"] = metrics_098.pop("threshold_at_fixed_sensitivity")
+        metrics_098["metric_type"] = "sensitivity_0.98"
+        # Print or log the results
+        for metric_name, value in metrics_098.items():
+            if isinstance(value, (float, int)):
+                print(f"{metric_name}: {value:.4f}")
+            else:
+                print(f"{metric_name}: {value}")
+        # Combine into a DataFrame
+        df_metrics_all = pd.DataFrame([test_metrics, metrics_youden, metrics_08, metrics_09, metrics_098])
+        df_metrics_all.to_csv(os.path.join(config_args.path_to_save_outputs, "Test", f"test_metrics_{config_args.name_output_file}_fold{fold}.csv"), index=False)
+
+        df_fp["GT_label"] = df_fp["Group"].replace({"False_Positive": 0})
+        # Select and reorder only the columns that match the training features
+        prot_fp = df_fp[prot_cols]  # this ensures exact match with fitted scaler
+        prot_fp_scaled = scaler.transform(prot_fp)
+        img_emb = np.stack(df_fp["image_emb"].values)
+        ids = df_fp["ID_proteinData"].tolist()
+        labels = df_fp["GT_label"].values
+        fp_loader = DataLoader(MultimodalDataset(img_emb, prot_fp_scaled, labels, ids), batch_size=config_args.batch_size, shuffle=False)
+
+        _, df_fp_preds = evaluate_model(model, fp_loader, device)
+        # Count predictions
+        count_pos = (df_fp_preds["pred"] >= 0.5).sum()
+        count_neg = (df_fp_preds["pred"] < 0.5).sum()
+        false_positive_predictions[fold] = {"LC": int(count_pos), "Benign": int(count_neg)}
+        sys.stdout.flush()
+
+        print("Shap values for fold", fold)
+        # compute shap values
+        model.eval()
+        model.cpu()
+        # columns names
+        n_img_feats = np.stack(train_df["image_emb"].values).shape[1]
+        n_prot_feats = len(prot_cols)
+
+        # Define image and protein feature names
+        image_feature_names = [f"img_{i}" for i in range(n_img_feats)]
+        protein_feature_names = prot_cols.tolist()  # Already valid names from the dataframe
+
+        # Concatenate to form full feature name list
+        feature_names = image_feature_names + protein_feature_names
+
+        # inputs
+        X_train = pd.DataFrame(np.concatenate([np.stack(train_df["image_emb"].values), train_df[prot_cols].values], axis=1),
+                        columns=feature_names)
+        X_val = pd.DataFrame(np.concatenate([np.stack(val_df["image_emb"].values), val_df[prot_cols].values], axis=1),
+                            columns=feature_names)
+        X_test = pd.DataFrame(np.concatenate([np.stack(test_df["image_emb"].values), test_df[prot_cols].values], axis=1),
+                            columns=feature_names)
+
+        # Define a prediction function wrapper for SHAP
+        def model_predict(X_numpy):
+            X_tensor = torch.tensor(X_numpy, dtype=torch.float32)
+            with torch.no_grad():
+                img_part = X_tensor[:, :np.stack(test_df["image_emb"].values).shape[1]]
+                prot_part = X_tensor[:, np.stack(test_df["image_emb"].values).shape[1]:]
+                preds = model(img_part, prot_part).cpu().numpy()
+            return preds
+
+        # Create the KernelExplainer
+        explainer = shap.KernelExplainer(model_predict, X_train)
+
+        # Compute SHAP values for the full test set
+        shap_values = explainer.shap_values(X_test)
+
+        # Save the SHAP values
+        shap_output_path = os.path.join(config_args.path_to_save_outputs, "Test")
+        os.makedirs(shap_output_path, exist_ok=True)
+
+        # Create summary dataframe
+        mean_abs_shap = np.abs(shap_values).mean(axis=0)
+        shap_summary_df = pd.DataFrame({
+            "mean_abs_shap": mean_abs_shap,
+            "feature_name": X_test.columns.tolist(),
+            "feature_type": ["image"] * np.stack(test_df["image_emb"].values).shape[1] + ["protein"] * len(prot_cols),
+            "feature_index": list(range(X_test.shape[1]))
+        })
+
+        # Normalize SHAP values
+        total_shap = mean_abs_shap.sum()
+        if total_shap == 0:
+            print(f"[WARNING] Total SHAP sum is zero in fold {fold}")
+            relative_importance_all = np.zeros_like(mean_abs_shap)
+        else:
+            relative_importance_all = mean_abs_shap / total_shap
+
+        # Añadir columna de importancia relativa al DataFrame
+        shap_summary_df["relative_importance"] = relative_importance_all
+
+        # Guardar SHAP summary con importancia relativa
+        shap_summary_df.sort_values(by="relative_importance", ascending=False).to_csv(
+            os.path.join(shap_output_path, f"shap_kernel_summary_relative_test_{config_args.name_output_file}_fold{fold}.csv"),
+            index=False
+        )
+
+        # Save summary
+        shap_summary_df.to_csv(os.path.join(shap_output_path, f"shap_kernel_summary_test_{config_args.name_output_file}_fold{fold}.csv"), index=False)
+
+        # top_n = 20
+        # top_features = shap_summary_df.sort_values(by="mean_abs_shap", ascending=False).head(top_n)
+        # plt.figure(figsize=(10, 6))
+        # bars = plt.barh(top_features["feature_name"], top_features["mean_abs_shap"], color=["#1f77b4" if t == "image" else "#ff7f0e" for t in top_features["feature_type"]])
+        # plt.xlabel("Mean |SHAP value|")
+        # plt.title(f"Top {top_n} Feature Contributions (Fold {fold})")
+        # plt.gca().invert_yaxis()  # Highest bar on top
+        # plt.tight_layout()
+        # plt.grid(True, axis='x', linestyle='--', alpha=0.5)
+        # # Save plot
+        # plot_path = os.path.join(shap_output_path, f"shap_kernel_barplot_test_{config_args.name_output_file}_fold{fold}.png")
+        # plt.savefig(plot_path)
+        # plt.close()
+
+        # Plot summary plot (beeswarm)
+        plt.figure()
+        shap.summary_plot(shap_values, X_test, show=False, max_display=30)
+        plt.tight_layout()
+        plt.savefig(os.path.join(shap_output_path, f"shap_summary_plot_test_{config_args.name_output_file}_fold{fold}.png"))
+        plt.close()
+
+        # Plot bar plot
+        plt.figure()
+        shap.summary_plot(shap_values, X_test, plot_type="bar", show=False, max_display=30)
+        plt.tight_layout()
+        plt.savefig(os.path.join(shap_output_path, f"shap_bar_plot_test_{config_args.name_output_file}_fold{fold}.png"))
+        plt.close()
+
+        # Select one example for the decision plot
+        # sample_index = 0
+        # base_value = shap_values.mean()
+        # sample_shap_values = shap_values[sample_index]
+        # sample_features = X_test.iloc[sample_index]
+
+        # plt.figure()
+        # shap.decision_plot(base_value, sample_shap_values, feature_names=X_test.columns.tolist(), feature_display_range=slice(None), show=False)
+        # plt.tight_layout()
+        # plt.savefig(os.path.join(shap_output_path, f"shap_decision_plot_test_{config_args.name_output_file}_fold{fold}.png"))
+        # plt.close()
+
+
+    print("\n=== Final Results ===")
+    print("All metrics across for default threshold:", config_args.threshold)
+    metrics_df = pd.DataFrame(all_metrics)
+    mean_metrics = metrics_df.mean(numeric_only=True)
+    std_metrics = metrics_df.std(numeric_only=True)
+    for metric in mean_metrics.index:
+        print(f"{metric}: {mean_metrics[metric]:.3f} ± {std_metrics[metric]:.3f}")
+
+    print("\nAll metrics at Youden's index:")
+    metrics_youden_df = pd.DataFrame(all_metrics_youden)
+    mean_metrics_youden = metrics_youden_df.mean(numeric_only=True)
+    std_metrics_youden = metrics_youden_df.std(numeric_only=True)
+    for metric in mean_metrics_youden.index:
+        print(f"{metric}: {mean_metrics_youden[metric]:.3f} ± {std_metrics_youden[metric]:.3f}")
+
+    print("\nAll metrics at fixed sensitivity of 0.8:")
+    metrics_08_df = pd.DataFrame(all_metrics_08_sensitivity)
+    mean_metrics_08 = metrics_08_df.mean(numeric_only=True)
+    std_metrics_08 = metrics_08_df.std(numeric_only=True)
+    for metric in mean_metrics_08.index:    
+        print(f"{metric}: {mean_metrics_08[metric]:.3f} ± {std_metrics_08[metric]:.3f}")
+    
+    print("\nAll metrics at fixed sensitivity of 0.9:")
+    metrics_09_df = pd.DataFrame(all_metrics_09_sensitivity)
+    mean_metrics_09 = metrics_09_df.mean(numeric_only=True)
+    std_metrics_09 = metrics_09_df.std(numeric_only=True)
+    for metric in mean_metrics_09.index:
+        print(f"{metric}: {mean_metrics_09[metric]:.3f} ± {std_metrics_09[metric]:.3f}")
+
+    print("\nAll metrics at fixed sensitivity of 0.98:")
+    metrics_098_df = pd.DataFrame(all_metrics_098_sensitivity)
+    mean_metrics_098 = metrics_098_df.mean(numeric_only=True)
+    std_metrics_098 = metrics_098_df.std(numeric_only=True)
+    for metric in mean_metrics_098.index:
+        print(f"{metric}: {mean_metrics_098[metric]:.3f} ± {std_metrics_098[metric]:.3f}")
+
+    print("\nFalse Positive predictions by fold:")
+    for fold, counts in false_positive_predictions.items():
+        print(f"Fold {fold}: {counts['LC']} lung cancer, {counts['Benign']} benign nodules")
+
+    print("\nSHAP values across folds")
+    shap_csvs = glob.glob(os.path.join(config_args.path_to_save_outputs, "Test", f"shap_kernel_summary_relative_test_{config_args.name_output_file}_fold*.csv"))
+
+    # all dataframes
+    all_shap_dfs = []
+
+    for csv_path in shap_csvs:
+        df = pd.read_csv(csv_path)
+        all_shap_dfs.append(df[["feature_name", "relative_importance"]].set_index("feature_name"))
+
+    # get average
+    shap_matrix = pd.concat(all_shap_dfs, axis=1)
+    shap_matrix.columns = [f"fold_{i}" for i in range(len(shap_csvs))]
+    shap_matrix["mean_relative_importance"] = shap_matrix.mean(axis=1)
+    shap_matrix["std_relative_importance"] = shap_matrix.std(axis=1)
+
+    # order by importance
+    shap_matrix_sorted = shap_matrix.sort_values("mean_relative_importance", ascending=False)
+
+    # save ranking
+    shap_matrix_sorted.to_csv(os.path.join(config_args.path_to_save_outputs, "Test", f"global_shap_feature_ranking_{config_args.name_output_file}.csv"))
+    top_n_features = 50  # Number of top features to display
+    top_features = shap_matrix_sorted.head(top_n_features)
+    print(f'Top {top_n_features} features based on mean relative importance:')
+    print(top_features[["mean_relative_importance", "std_relative_importance"]])
+
+    # # Crear el gráfico de barras vertical con errores estándar
+    # plt.figure(figsize=(12, 6))
+    # bars = plt.bar(
+    #     range(len(top_features)),
+    #     top_features["mean_relative_importance"],  # <-- nombre correcto
+    #     yerr=top_features["std_relative_importance"],  # <-- nombre correcto
+    #     capsize=4,
+    #     tick_label=top_features.index  # El índice es 'feature_name'
+    # )
+
+    # plt.xticks(rotation=90)
+    # plt.ylabel("Relative SHAP Importance")
+    # plt.title(f"Top {top_n_features} normalized SHAP values")
+    # plt.grid(axis="y", linestyle="--", alpha=0.6)
+    # plt.tight_layout()
+
+    # plt.savefig(os.path.join(shap_output_path, f"global_shap_bar_plot_test_{config_args.name_output_file}.png"))
+    # plt.close()
+
+    # Define colors
+    image_fill_color = "#1f77b4"
+    image_error_color = "#0d3c63"
+    protein_fill_color = "#e76f51"
+    protein_error_color = "#843c2f"  # darker coral
+    # Assign colors based on feature name
+    bar_fill_colors = []
+    bar_error_colors = []
+
+    for name in top_features.index:
+        if name.startswith("img_"):
+            bar_fill_colors.append(image_fill_color)
+            bar_error_colors.append(image_error_color)
+        else:
+            bar_fill_colors.append(protein_fill_color)
+            bar_error_colors.append(protein_error_color)
+    plt.rcParams["text.usetex"] = False  # or True if LaTeX is available
+    sns.set(style="ticks", context="paper", font_scale=1.2)
+
+    plt.figure(figsize=(16, 8))
+    # Draw bars with individual error colors
+    for i, (mean_val, std_val, fill_color, err_color) in enumerate(zip(
+        top_features["mean_relative_importance"],
+        top_features["std_relative_importance"],
+        bar_fill_colors,
+        bar_error_colors
+    )):
+        plt.bar(
+            i,
+            mean_val,
+            width=0.9,
+            color=fill_color,
+            edgecolor="none"
+        )
+        plt.errorbar(
+            i,
+            mean_val,
+            yerr=std_val,
+            fmt='none',
+            ecolor=err_color,
+            elinewidth=2.5,
+            capsize=5
+        )
+
+
+    plt.xticks(
+        ticks=range(len(top_features)),
+        labels=top_features.index,
+        rotation=60,
+        ha="right",
+        fontsize=16
+    )
+    plt.yticks(fontsize=16)
+    # Y-axis with sparse labels but full ticks
+    # ytick_vals = np.arange(0, 0.026, 0.005)
+    # ytick_labels = [f"{val:.2f}" if val in [0.00, 0.01, 0.02] else "" for val in ytick_vals]
+    # ax.set_yticks(ytick_vals)
+    # ax.set_yticklabels(ytick_labels, fontsize=16)
+    # ax.tick_params(axis="y", length=5)  # Asegura que las líneas de ticks sean visibles
+
+    # ax.tick_params(axis='x', which='both', direction='out', length=5, width=1, color='black')
+    # ax.tick_params(axis='y', which='both', direction='out', length=5, width=1, color='black')
+    plt.margins(0.015, tight=True)
+
+    plt.ylabel("Normalized SHAP values", fontsize=18, fontweight='bold', labelpad=15)
+    plt.xlabel("Features", fontsize=18, fontweight='bold')
+    # legend_handles = [
+    #     mpatches.Patch(color=protein_fill_color, label="protein markers"),
+    #     mpatches.Patch(color=image_fill_color, label="image embedding")
+    # ]
+    # plt.legend(handles=legend_handles, loc="upper right", frameon=False, fontsize=15)
+    # plt.title(f"Top {top_n_features} Features by Normalized SHAP Values", fontsize=14, weight='bold')
+    plt.tight_layout()
+    # plt.grid(axis="y", linestyle="--", alpha=0.5)
+    plt.grid(False)
+    # Save the figure
+    plt.savefig(os.path.join(shap_output_path, f"global_shap_bar_plot_test_{config_args.name_output_file}.png"), dpi=300, bbox_inches='tight')
+    plt.close()
+    
+    sys.stdout.close()
