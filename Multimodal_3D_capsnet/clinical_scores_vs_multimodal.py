@@ -1,15 +1,9 @@
-from sklearn.metrics import (
-    accuracy_score, balanced_accuracy_score, recall_score, precision_score,
-    f1_score, confusion_matrix, roc_auc_score, roc_curve
-)
+import os
+import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
-import pandas as pd
-
-# Load the SCORES sheet from Excel file
-excel_path = "SCORES.xlsx"
-sheet_name = "SCORES"
-
+from sklearn.metrics import roc_curve, auc, accuracy_score, balanced_accuracy_score, precision_score, f1_score, confusion_matrix, roc_auc_score
+from matplotlib.colors import to_rgb, to_hex
 
 def metrics_at_fixed_sensitivity(y_true, y_scores, sensitivity_target=0.9, path_to_save_roc_curve=None):
     """
@@ -128,41 +122,170 @@ def evaluate_score_against_labels(y_true, y_scores, sensitivity_points=[0.8, 0.9
         )
     return metrics
 
+
+# Load multimodal predictions for each fold
 name_output_file = "Run24june25_FCC64_025dropout_16_val_pat20_seed4.txt"
-base_path_multimodal = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/FCC_arch/Test"
-csv_paths = [os.path.join(base_path_multimodal, f"test_predictions_{name_output_file}_fold{fold}.csv") for fold in range(3)]
+base_path = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/FCC_arch/Test"
+path_to_save_figs = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/FCC_arch/FiguresChapter"
+scores_xlsx = "/gpfs/projects/computacion/cobom/data/ZZ_miriam/ProtoCapsExtension/Multimodal_3D_capsnet/clinical_scores/Scores LungAmbition_2julio25_corregido.xlsx"
+n_folds = 3
 
-# Load predictions for each fold
-multimodal_data = []
-for fold, path in enumerate(csv_paths):
-    if os.path.exists(path):
-        df = pd.read_csv(path)
-        df["fold"] = fold
-        multimodal_data.append(df)
-    else:
-        print(f"[WARNING] File not found: {path}")
+n_folds = 3
 
-# Concatenate all folds into one DataFrame
-df_multimodal_all = pd.concat(multimodal_data, axis=0)
+model_colors = {
+    "Multimodal": "#2a9d8f",
+    "MAYO": "#1f77b4",
+    "MAYO_PET": "#ff7f0e",
+    "BROCK": "#9467bd",
+}
 
-# Load SCORES.xlsx
-df_scores = pd.read_excel("/mnt/data/SCORES.xlsx", sheet_name="SCORES")
+line_styles = {
+    "Multimodal": "-",
+    "MAYO": "--",
+    "MAYO_PET": ":",
+    "BROCK": "-.",
+}
 
-# Check if all patients in multimodal predictions are in SCORES
-missing_patients = set(df_multimodal_all["ID_proteinData"]) - set(df_scores["Patient"])
+# Load scores
+df_scores = pd.read_excel(scores_xlsx, sheet_name="SCORES")
 
-# Identify which patients are missing any score fields
-df_scores["has_MAYO"] = df_scores["MAYO (%)"].notna()
-df_scores["has_MAYO_PET"] = df_scores["MAYO (PET, %)"].notna()
-df_scores["has_BROCK"] = df_scores["Cancer_Probability BROCK (%)"].notna()
+all_metrics = {model: [] for model in model_colors}
+roc_data = {fold: {} for fold in range(n_folds)}
+missing_counts = []
 
-df_scores.set_index("Patient", inplace=True)
-df_multimodal_all["has_MAYO"] = df_multimodal_all["ID_proteinData"].map(df_scores["has_MAYO"])
-df_multimodal_all["has_MAYO_PET"] = df_multimodal_all["ID_proteinData"].map(df_scores["has_MAYO_PET"])
-df_multimodal_all["has_BROCK"] = df_multimodal_all["ID_proteinData"].map(df_scores["has_BROCK"])
+for fold in range(n_folds):
+    file_path = os.path.join(base_path, f"test_predictions_{name_output_file}_fold{fold}.csv")
+    df = pd.read_csv(file_path)
 
-missing_any_score = df_multimodal_all[
-    ~df_multimodal_all["has_MAYO"] |
-    ~df_multimodal_all["has_MAYO_PET"] |
-    ~df_multimodal_all["has_BROCK"]
-]["ID_proteinData"].unique()
+    merged = df.merge(df_scores, left_on="ID_proteinData", right_on="Patient", how="left")
+
+    test_n = merged.shape[0]
+    n_missing_mayo = merged["MAYO (%)"].isna().sum()
+    n_missing_pet = merged["MAYO (PET, %)"].isna().sum()
+    n_missing_brock = merged["Cancer_Probability BROCK (%)"].isna().sum()
+
+    missing_counts.append({
+        "Fold": fold,
+        "Test N": test_n,
+        "Missing MAYO": n_missing_mayo,
+        "Missing MAYO PET": n_missing_pet,
+        "Missing BROCK": n_missing_brock
+    })
+
+    y_true = merged["GT_label"].values
+
+    multimodal_scores = merged["pred"].values
+    mayo_scores = merged["MAYO (%)"].values / 100
+    mayo_pet_scores = np.where(~merged["MAYO (PET, %)"].isna(), merged["MAYO (PET, %)"], merged["MAYO (%)"]) / 100
+    brock_scores = merged["Cancer_Probability BROCK (%)"].values / 100
+
+    models = {
+        "Multimodal": multimodal_scores,
+        "MAYO": mayo_scores,
+        "MAYO_PET": mayo_pet_scores,
+        "BROCK": brock_scores,
+    }
+
+    for model_name, scores in models.items():
+        mask = ~np.isnan(scores)
+        if mask.sum() == 0:
+            print(f"Warning: No valid scores for {model_name} in fold {fold}. Skipping.")
+            continue
+
+        fpr, tpr, thresholds = roc_curve(y_true[mask], scores[mask])
+        roc_auc = auc(fpr, tpr)
+        roc_data[fold][model_name] = (fpr, tpr, roc_auc)
+
+        youden_index = tpr - fpr
+        idx = np.argmax(youden_index)
+        selected_threshold = thresholds[idx]
+
+        preds = (scores[mask] >= selected_threshold).astype(int)
+
+        tn, fp, fn, tp = confusion_matrix(y_true[mask], preds, labels=[0, 1]).ravel()
+        specificity = tn / (tn + fp) if (tn + fp) > 0 else 0
+        npv = tn / (tn + fn) if (tn + fn) > 0 else 0
+
+        all_metrics[model_name].append({
+            "AUC": roc_auc_score(y_true[mask], scores[mask]),
+            "Accuracy": accuracy_score(y_true[mask], preds),
+            "B. Accuracy": balanced_accuracy_score(y_true[mask], preds),
+            "Specificity": specificity,
+            "NPV": npv,
+            "Precision": precision_score(y_true[mask], preds),
+            "Recall": (tp / (tp + fn)) if (tp + fn) > 0 else 0,
+            "F1-score": f1_score(y_true[mask], preds)
+        })
+
+# Plot ROC curves per fold
+fig, axes = plt.subplots(1, n_folds, figsize=(18, 6))
+titles = ["a) Fold 1", "b) Fold 2", "c) Fold 3"]
+x_pos = [0.05, 0.38, 0.70]
+y_pos = 0.95
+for fold in range(n_folds):
+    ax = axes[fold]
+    for model_name, color in model_colors.items():
+        if model_name in roc_data[fold]:
+            fpr, tpr, roc_auc = roc_data[fold][model_name]
+            ax.plot(fpr, tpr, label=f"{model_name} (AUC = {roc_auc:.2f})", color=color, lw=2.5, linestyle=line_styles[model_name])
+
+    ax.plot([0, 1], [0, 1], 'k--', lw=2)
+    ax.set_xlim([0.0, 1.0])
+    ax.set_ylim([0.0, 1.05])
+    ax.set_xlabel('1 - Specificity', fontsize=18, fontweight='bold', labelpad=15)
+    if fold == 0:
+        ax.set_ylabel('Sensitivity', fontsize=18, fontweight='bold', labelpad=15)
+    ax.tick_params(axis='both', labelsize=16)
+    ax.legend(loc="lower right", fontsize=14, frameon=False)
+
+    fig.text(x_pos[fold], y_pos, titles[fold], fontsize=16, fontweight='bold', ha='left', va='bottom')
+
+plt.tight_layout()
+plt.savefig(os.path.join(path_to_save_figs, "roc_curves_all_folds_models.png"), dpi=300, bbox_inches="tight")
+plt.close()
+
+# Bar plot of metrics
+mean_df = pd.DataFrame({model: pd.DataFrame(all_metrics[model]).mean() for model in all_metrics}).T
+std_df = pd.DataFrame({model: pd.DataFrame(all_metrics[model]).std() for model in all_metrics}).T
+
+mean_df = mean_df.T
+std_df = std_df.T
+models = list(model_colors.keys())
+
+print("\n=== Mean ± SD of Metrics across Folds ===")
+for metric in mean_df.index:
+    for model in models:
+        mean_val = mean_df.loc[metric, model]
+        std_val = std_df.loc[metric, model]
+        print(f"{model} - {metric}: {mean_val:.3f} ± {std_val:.3f}")
+
+def darken_color(color, amount=0.5):
+    c = np.array(to_rgb(color))
+    return to_hex(c * (1 - amount))
+
+fig, ax = plt.subplots(figsize=(14, 6))
+bar_width = 0.12
+metrics = list(mean_df.index)
+index = np.arange(len(metrics)) * 1.05
+
+colors = [model_colors[model] for model in models]
+
+for i, model in enumerate(models):
+    bars = ax.bar(index + i * bar_width, mean_df[model], bar_width, label=model, color=colors[i])
+    dark_color = darken_color(colors[i], 0.34)
+    ax.errorbar(index + i * bar_width, mean_df[model], yerr=std_df[model], fmt='none', ecolor=dark_color, capsize=5, capthick=2)
+
+ax.set_xticks(index + bar_width * (len(models) - 1) / 2)
+ax.set_xticklabels(metrics, fontsize=18, rotation=20)
+ax.legend(fontsize=16, loc='lower left', ncol=4)
+ax.tick_params(axis='both', which='major', labelsize=18)
+plt.xlim([min(index) - bar_width, max(index + bar_width * len(models))])
+plt.ylim([0, 1.05])
+plt.subplots_adjust(left=0.05, right=0.95, top=0.95, bottom=0.25)
+plt.tight_layout()
+plt.savefig(os.path.join(path_to_save_figs, "youdenj_barplot_ClinicalScores.png"), bbox_inches="tight", dpi=300)
+plt.close()
+
+missing_df = pd.DataFrame(missing_counts)
+missing_df.to_csv(os.path.join(path_to_save_figs, "missing_scores_per_fold.csv"), index=False)
+print(missing_df)
