@@ -11,7 +11,7 @@ def train_one_epoch(model, dataloader, optimizer, pos_weight, device):
     for img, prot, clin, labels, _ in dataloader:
         img, prot, clin, labels = img.to(device), prot.to(device), clin.to(device), labels.to(device)
         optimizer.zero_grad()
-        outputs = model(img, prot).squeeze()
+        outputs = model(img, prot, clin).squeeze()
         loss = nn.BCEWithLogitsLoss(pos_weight=pos_weight)(outputs, labels)
         loss.backward()
         optimizer.step()

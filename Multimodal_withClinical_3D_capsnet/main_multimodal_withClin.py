@@ -25,7 +25,7 @@ import seaborn as sns
 import matplotlib.patches as mpatches
 
 class MultimodalDataset(torch.utils.data.Dataset):
-    def __init__(self, image_emb, protein_emb, labels, ids):
+    def __init__(self, image_emb, protein_emb, clin_emb, labels, ids):
         self.image_emb = torch.tensor(image_emb, dtype=torch.float32)
         self.protein_emb = torch.tensor(protein_emb, dtype=torch.float32)
         self.clin_emb = torch.tensor(clin_emb, dtype=torch.float32)
@@ -40,7 +40,7 @@ class MultimodalDataset(torch.utils.data.Dataset):
 
 def make_loader(df, batch_size, prot_cols, clin_cols, shuffle=False):
     img_emb = np.stack(df["image_emb"].values)
-    prot_emb = prot_emb = df[prot_cols].to_numpy(dtype=np.float32) ## 
+    prot_emb = df[prot_cols].to_numpy(dtype=np.float32) ## 
     clin_emb = df[clin_cols].values.astype(np.float32)
     labels = df["GT_label"].astype(np.float32).values
     ids = df["ID_proteinData"].tolist()
@@ -97,13 +97,13 @@ if __name__ == "__main__":
     ### end new
 
     # merge dataframes on ID_proteinData
-    df_prot = df_prot.merge(df_clin.drop(columns=['Group']), on="ID_proteinData", how="inner")
-    df_fp = df_fp.merge(df_fp_clin.drop(columns=['Group']), on="ID_proteinData", how="inner") # revise we dont lose patients
+    df_prot = df_prot.merge(df_clin, on="ID_proteinData", how="inner")
+    df_fp = df_fp.merge(df_clin, on="ID_proteinData", how="inner") # revise we dont lose patients
 
     # define type of clinical variables
-    reg_clin_cols = ['Age', 'Smoking_History']
+    reg_clin_cols = ['Age', 'Smoking_pack_years']
     bin_clin_cols = ['Sex_Male', 'Family_history_lung_cancer', 'Personal_history_cancer', 'Emphysema']
-    clin_cols = reg_vars + bin_vars
+    clin_cols = reg_clin_cols + bin_clin_cols
     
     # print number of lung cancer and benign nodules in df_prot
     print("Lung Cancer:", df_prot[df_prot["Group"] == "Lung_Cancer"].shape[0])
@@ -134,6 +134,17 @@ if __name__ == "__main__":
     emb_counts = Counter(emb_data["patient_ids"])
     multi_emb_patients = sum(1 for pid, count in emb_counts.items() if count > 1)
     print(f"Number of patients with more than one image embedding: {multi_emb_patients}")
+
+    for name, df in [("df_prot", df_prot), ("df_fp", df_fp)]:
+        nan_rows = df[df.isna().any(axis=1)]
+        if not nan_rows.empty:
+            print(f"\n--- NaN detected in {name} ---")
+            for idx, row in nan_rows.iterrows():
+                # Get list of columns that are NaN for this specific row
+                nan_cols = row.index[row.isna()].tolist()
+                print(f"ID: {row['ID_proteinData']} | Columns: {nan_cols}")
+        else:
+            print(f"\nNo NaN values found in {name}.")
 
     all_metrics = []
     all_metrics_youden = []
@@ -179,8 +190,9 @@ if __name__ == "__main__":
         test_df.loc[:, reg_clin_cols] = scaler_clin.transform(test_df[reg_clin_cols])
         # Binary: Convert {0, 1} to {-0.5, 0.5}
         for col in bin_clin_cols:
-            for d in [train_df, val_df, test_df]:
-                d.loc[:, col] = d[col].map({0: -0.5, 1: 0.5})
+            train_df[col] = train_df[col].astype(float).map({0: -0.5, 1: 0.5})
+            val_df[col] = val_df[col].astype(float).map({0: -0.5, 1: 0.5})
+            test_df[col] = test_df[col].astype(float).map({0: -0.5, 1: 0.5})
 
 
         # === Compute pos_weight from training data ===
@@ -226,8 +238,7 @@ if __name__ == "__main__":
         image_emb_dim = next(iter(train_loader))[0].shape[1]
         protein_emb_dim = next(iter(train_loader))[1].shape[1]
         clinical_emb_dim = next(iter(train_loader))[2].shape[1]
-        print(f"Image embedding dimension: {image_emb_dim}, Protein embedding dimension: {protein_emb_dim},
-            Clinical embedding dimension: {clinical_emb_dim}")
+        print(f"Image embedding dimension: {image_emb_dim}, Protein embedding dimension: {protein_emb_dim}, Clinical embedding dimension: {clinical_emb_dim}")
 
         model = MultimodalFCNN(image_emb_dim, protein_emb_dim, clinical_emb_dim).to(device)
         optimizer = optim.Adam(model.parameters(), lr=1e-3)
