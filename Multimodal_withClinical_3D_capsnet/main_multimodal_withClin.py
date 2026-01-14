@@ -28,22 +28,23 @@ class MultimodalDataset(torch.utils.data.Dataset):
     def __init__(self, image_emb, protein_emb, labels, ids):
         self.image_emb = torch.tensor(image_emb, dtype=torch.float32)
         self.protein_emb = torch.tensor(protein_emb, dtype=torch.float32)
+        self.clin_emb = torch.tensor(clin_emb, dtype=torch.float32)
         self.labels = torch.tensor(labels, dtype=torch.float32)
         self.ids = ids
 
     def __getitem__(self, idx):
-        return self.image_emb[idx], self.protein_emb[idx], self.labels[idx], self.ids[idx]
+        return self.image_emb[idx], self.protein_emb[idx], self.clin_emb[idx], self.labels[idx], self.ids[idx]
 
     def __len__(self):
         return len(self.labels)
 
-def make_loader(df, batch_size, shuffle=False):
+def make_loader(df, batch_size, prot_cols, clin_cols, shuffle=False):
     img_emb = np.stack(df["image_emb"].values)
-    prot_cols = df_prot.columns.difference(["ID_proteinData", "Group", "GT_label", "image_emb"])
-    prot_emb = np.stack(df[prot_cols].values)
+    prot_emb = prot_emb = df[prot_cols].to_numpy(dtype=np.float32) ## 
+    clin_emb = df[clin_cols].values.astype(np.float32)
     labels = df["GT_label"].astype(np.float32).values
     ids = df["ID_proteinData"].tolist()
-    return DataLoader(MultimodalDataset(img_emb, prot_emb, labels, ids), batch_size=batch_size, shuffle=shuffle)
+    return DataLoader(MultimodalDataset(img_emb, prot_emb, clin_emb, labels, ids), batch_size=batch_size, shuffle=shuffle)
 
 if __name__ == "__main__":
     import argparse
@@ -80,12 +81,30 @@ if __name__ == "__main__":
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     n_folds = 3
-
+    
+    # read protein data
     df_prot = pd.read_csv(config_args.path_to_protein_csv)
     df_prot["GT_label"] = df_prot["Group"].replace({"Lung_Cancer": 1, "Benign_Nodules": 0})
-
     df_fp = df_prot[df_prot["Group"] == "False_Positive"].copy()
     df_prot = df_prot[df_prot["Group"].isin(["Lung_Cancer", "Benign_Nodules"])]
+    # ensure that patient_ids in df_prot and df_fp are in id_to_emb
+    df_prot["ID_proteinData"] = df_prot["ID_proteinData"].astype(str)
+    df_fp["ID_proteinData"] = df_fp["ID_proteinData"].astype(str)
+
+    ### new: read clinical data
+    df_clin = pd.read_csv(config_args.path_to_clinical_csv)
+    df_clin["ID_proteinData"] = df_clin["ID_proteinData"].astype(str)
+    ### end new
+
+    # merge dataframes on ID_proteinData
+    df_prot = df_prot.merge(df_clin.drop(columns=['Group']), on="ID_proteinData", how="inner")
+    df_fp = df_fp.merge(df_fp_clin.drop(columns=['Group']), on="ID_proteinData", how="inner") # revise we dont lose patients
+
+    # define type of clinical variables
+    reg_clin_cols = ['Age', 'Smoking_History']
+    bin_clin_cols = ['Sex_Male', 'Family_history_lung_cancer', 'Personal_history_cancer', 'Emphysema']
+    clin_cols = reg_vars + bin_vars
+    
     # print number of lung cancer and benign nodules in df_prot
     print("Lung Cancer:", df_prot[df_prot["Group"] == "Lung_Cancer"].shape[0])
     print("Benign Nodules:", df_prot[df_prot["Group"] == "Benign_Nodules"].shape[0])
@@ -97,9 +116,6 @@ if __name__ == "__main__":
 
     emb_data = np.load(config_args.path_to_embeddings, allow_pickle=True)
     id_to_emb = dict(zip(emb_data["patient_ids"], emb_data["features"]))
-    # ensure that patient_ids in df_prot and df_fp are in id_to_emb
-    df_prot["ID_proteinData"] = df_prot["ID_proteinData"].astype(str)
-    df_fp["ID_proteinData"] = df_fp["ID_proteinData"].astype(str)
     print("Number of patient IDs in df_prot:", df_prot["ID_proteinData"].nunique())
     print("Number of patient IDs in df_fp:", df_fp["ID_proteinData"].nunique())
     print("Number of patient IDs in id_to_emb:", len(id_to_emb))
@@ -108,6 +124,7 @@ if __name__ == "__main__":
     df_prot["image_emb"] = df_prot["ID_proteinData"].map(id_to_emb)
     df_fp = df_fp[df_fp["ID_proteinData"].isin(id_to_emb)]
     df_fp["image_emb"] = df_fp["ID_proteinData"].map(id_to_emb)
+
     print("After filtering for patients with embeddings:")
     print("---- Main Dataset ----")
     print(df_prot["Group"].value_counts())
@@ -148,11 +165,23 @@ if __name__ == "__main__":
         print(test_df["Group"].value_counts())
 
         # Fit scaler only on train protein features
-        prot_cols = df_prot.columns.difference(["ID_proteinData", "Group", "GT_label", "image_emb"])
+        prot_cols = df_prot.columns.difference(["ID_proteinData", "Group", "GT_label", "image_emb"] + clin_cols)
         scaler = MinMaxScaler(feature_range=(-0.5, 0.5))
         train_df.loc[:, prot_cols] = scaler.fit_transform(train_df[prot_cols])
         val_df.loc[:, prot_cols] = scaler.transform(val_df[prot_cols])
         test_df.loc[:, prot_cols] = scaler.transform(test_df[prot_cols])
+
+        # scaler on clinical features
+        # Regression: MinMaxScaler (-0.5, 0.5)
+        scaler_clin = MinMaxScaler(feature_range=(-0.5, 0.5))
+        train_df.loc[:, reg_clin_cols] = scaler_clin.fit_transform(train_df[reg_clin_cols])
+        val_df.loc[:, reg_clin_cols] = scaler_clin.transform(val_df[reg_clin_cols])
+        test_df.loc[:, reg_clin_cols] = scaler_clin.transform(test_df[reg_clin_cols])
+        # Binary: Convert {0, 1} to {-0.5, 0.5}
+        for col in bin_clin_cols:
+            for d in [train_df, val_df, test_df]:
+                d.loc[:, col] = d[col].map({0: -0.5, 1: 0.5})
+
 
         # === Compute pos_weight from training data ===
         n_pos = (train_df["GT_label"] == 1).sum()
@@ -166,12 +195,18 @@ if __name__ == "__main__":
             pos_weight = torch.tensor([n_neg / n_pos], dtype=torch.float32).to(device)
         print("Pos weight:", pos_weight.item())
 
-        # ---- Compare value distributions between protein and image embeddings ----
+        # ---- Compare value distributions between protein, clinical and image embeddings ----
         # Protein stats (only training set, already scaled)
         prot_values = train_df[prot_cols].values
         prot_min = prot_values.min()
         prot_max = prot_values.max()
         prot_mean = prot_values.mean()
+
+        # Clinical stats (only training set, already scaled)
+        clin_values = train_df[clin_cols].values
+        clin_min = clin_values.min()
+        clin_max = clin_values.max()
+        clin_mean = clin_values.mean()
 
         # Image embedding stats (extracting from list of arrays)
         image_embeddings_train = np.stack(train_df["image_emb"].values)
@@ -181,17 +216,20 @@ if __name__ == "__main__":
 
         print("\n--- Value Comparison (Train Set) ---")
         print(f"Protein Features -> Min: {prot_min:.4f}, Max: {prot_max:.4f}, Mean: {prot_mean:.4f}")
+        print(f"Clinical Features -> Min: {clin_min:.4f}, Max: {clin_max:.4f}, Mean: {clin_mean:.4f}")
         print(f"Image Embeddings -> Min: {img_emb_min:.4f}, Max: {img_emb_max:.4f}, Mean: {img_emb_mean:.4f}")
 
-        train_loader = make_loader(train_df, config_args.batch_size, shuffle=True)
-        val_loader = make_loader(val_df, config_args.batch_size, shuffle=False)
-        test_loader = make_loader(test_df, config_args.batch_size, shuffle=False)
+        train_loader = make_loader(train_df, config_args.batch_size, prot_cols, clin_cols, shuffle=True)
+        val_loader = make_loader(val_df, config_args.batch_size, prot_cols, clin_cols, shuffle=False)
+        test_loader = make_loader(test_df, config_args.batch_size, prot_cols, clin_cols, shuffle=False)
 
         image_emb_dim = next(iter(train_loader))[0].shape[1]
         protein_emb_dim = next(iter(train_loader))[1].shape[1]
-        print(f"Image embedding dimension: {image_emb_dim}, Protein embedding dimension: {protein_emb_dim}")
+        clinical_emb_dim = next(iter(train_loader))[2].shape[1]
+        print(f"Image embedding dimension: {image_emb_dim}, Protein embedding dimension: {protein_emb_dim},
+            Clinical embedding dimension: {clinical_emb_dim}")
 
-        model = MultimodalFCNN(image_emb_dim, protein_emb_dim).to(device)
+        model = MultimodalFCNN(image_emb_dim, protein_emb_dim, clinical_emb_dim).to(device)
         optimizer = optim.Adam(model.parameters(), lr=1e-3)
 
         history = {'epoch': [], 'train_loss': [], 'train_acc':[], 'train_auc': [], 'val_acc': [], 'val_auc': []}

@@ -10,9 +10,9 @@ def evaluate_model(model, test_loader, device):
     patient_labels = {}
 
     with torch.no_grad():
-        for img, prot, label, ids in test_loader:
-            img, prot = img.to(device), prot.to(device)
-            output = torch.sigmoid(model(img, prot)).cpu().numpy()
+        for img, prot, clin, label, ids in test_loader:
+            img, prot, clin = img.to(device), prot.to(device), clin.to(device)
+            output = torch.sigmoid(model(img, prot, clin)).cpu().numpy()
             label = label.cpu().numpy()
 
             for pid, pred, true in zip(ids, output, label):
