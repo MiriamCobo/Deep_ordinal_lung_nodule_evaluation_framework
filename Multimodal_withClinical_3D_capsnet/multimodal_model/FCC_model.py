@@ -1,66 +1,161 @@
 import torch.nn as nn
 import torch
 
+# --------------------
+# Shared hyperparams
+# --------------------
+HIDDEN_DIM_1 = 128
+HIDDEN_DIM_2 = 64
+HIDDEN_DIM_3 = 16   # set to an int (e.g., 8) if you want a 3rd layer by default
+DROPOUT_P = 0.25
+
 class MultimodalFCNN(nn.Module):
-    def __init__(self, image_emb_dim, protein_dim, clin_dim, hidden_dim_1=64, hidden_dim_2=16): # lets keep initially same values as in the version without clinical data
-        super(MultimodalFCNN, self).__init__()
-        # Total input dimension is the sum of all three embeddings
+    def __init__(
+        self,
+        image_emb_dim,
+        protein_dim,
+        clin_dim,
+        hidden_dim_1=HIDDEN_DIM_1,
+        hidden_dim_2=HIDDEN_DIM_2,
+        hidden_dim_3=HIDDEN_DIM_3,
+        dropout_p=DROPOUT_P,
+    ):
+        super().__init__()
         total_dim = image_emb_dim + protein_dim + clin_dim
-        self.fc = nn.Sequential(
+
+        layers = [
             nn.Linear(total_dim, hidden_dim_1),
             nn.ReLU(),
-            nn.Dropout(0.25),
+            nn.Dropout(dropout_p),
             nn.Linear(hidden_dim_1, hidden_dim_2),
             nn.ReLU(),
-            nn.Linear(hidden_dim_2, 1)
-        )
+        ]
+
+        # Optional third hidden layer
+        if hidden_dim_3 is not None:
+            layers += [
+                nn.Dropout(dropout_p),
+                nn.Linear(hidden_dim_2, hidden_dim_3),
+                nn.ReLU(),
+            ]
+            last_dim = hidden_dim_3
+        else:
+            last_dim = hidden_dim_2
+
+        layers += [nn.Linear(last_dim, 1)]
+        self.fc = nn.Sequential(*layers)
 
     def forward(self, image_emb, protein_emb, clin_emb):
-        # Concatenate Image + Protein + Clinical
         x = torch.cat((image_emb, protein_emb, clin_emb), dim=1)
         return self.fc(x).squeeze(dim=-1)
 
+
 class ImageOnlyFCNN(nn.Module):
-    def __init__(self, image_emb_dim, tabular_dim, hidden_dim_1=64, hidden_dim_2=16):
-        super(ImageOnlyFCNN, self).__init__()
-        self.fc = nn.Sequential(
+    def __init__(
+        self,
+        image_emb_dim,
+        tabular_dim,
+        hidden_dim_1=HIDDEN_DIM_1,
+        hidden_dim_2=HIDDEN_DIM_2,
+        hidden_dim_3=HIDDEN_DIM_3,
+        dropout_p=DROPOUT_P,
+    ):
+        super().__init__()
+
+        layers = [
             nn.Linear(image_emb_dim, hidden_dim_1),
             nn.ReLU(),
-            nn.Dropout(0.25),
+            nn.Dropout(dropout_p),
             nn.Linear(hidden_dim_1, hidden_dim_2),
             nn.ReLU(),
-            nn.Linear(hidden_dim_2, 1)  # Binary classification
-        )
+        ]
+
+        if hidden_dim_3 is not None:
+            layers += [
+                nn.Dropout(dropout_p),
+                nn.Linear(hidden_dim_2, hidden_dim_3),
+                nn.ReLU(),
+            ]
+            last_dim = hidden_dim_3
+        else:
+            last_dim = hidden_dim_2
+
+        layers += [nn.Linear(last_dim, 1)]
+        self.fc = nn.Sequential(*layers)
 
     def forward(self, image_emb, tabular):
-        return self.fc(image_emb).squeeze(dim=-1)  # Output shape: [batch]
+        return self.fc(image_emb).squeeze(dim=-1)
+
 
 class ProteinOnlyFCNN(nn.Module):
-    def __init__(self, image_emb_dim, tabular_dim, hidden_dim_1=64, hidden_dim_2=16):
-        super(ProteinOnlyFCNN, self).__init__()
-        self.fc = nn.Sequential(
+    def __init__(
+        self,
+        image_emb_dim,
+        tabular_dim,
+        hidden_dim_1=HIDDEN_DIM_1,
+        hidden_dim_2=HIDDEN_DIM_2,
+        hidden_dim_3=HIDDEN_DIM_3,
+        dropout_p=DROPOUT_P,
+    ):
+        super().__init__()
+
+        layers = [
             nn.Linear(tabular_dim, hidden_dim_1),
             nn.ReLU(),
-            nn.Dropout(0.25),
+            nn.Dropout(dropout_p),
             nn.Linear(hidden_dim_1, hidden_dim_2),
             nn.ReLU(),
-            nn.Linear(hidden_dim_2, 1)  # Binary classification
-        )
+        ]
+
+        if hidden_dim_3 is not None:
+            layers += [
+                nn.Dropout(dropout_p),
+                nn.Linear(hidden_dim_2, hidden_dim_3),
+                nn.ReLU(),
+            ]
+            last_dim = hidden_dim_3
+        else:
+            last_dim = hidden_dim_2
+
+        layers += [nn.Linear(last_dim, 1)]
+        self.fc = nn.Sequential(*layers)
 
     def forward(self, image_emb, tabular):
-        return self.fc(tabular).squeeze(dim=-1)  # Output shape: [batch]
+        return self.fc(tabular).squeeze(dim=-1)
+
 
 class ClinicalOnlyFCNN(nn.Module):
-    def __init__(self, image_emb_dim, tabular_dim, hidden_dim_1=64, hidden_dim_2=16):
-        super(ClinicalOnlyFCNN, self).__init__()
-        self.fc = nn.Sequential(
+    def __init__(
+        self,
+        image_emb_dim,
+        tabular_dim,
+        hidden_dim_1=HIDDEN_DIM_1,
+        hidden_dim_2=HIDDEN_DIM_2,
+        hidden_dim_3=HIDDEN_DIM_3,
+        dropout_p=DROPOUT_P,
+    ):
+        super().__init__()
+
+        layers = [
             nn.Linear(tabular_dim, hidden_dim_1),
             nn.ReLU(),
-            nn.Dropout(0.25),
+            nn.Dropout(dropout_p),
             nn.Linear(hidden_dim_1, hidden_dim_2),
             nn.ReLU(),
-            nn.Linear(hidden_dim_2, 1)  # Binary classification
-        )
+        ]
+
+        if hidden_dim_3 is not None:
+            layers += [
+                nn.Dropout(dropout_p),
+                nn.Linear(hidden_dim_2, hidden_dim_3),
+                nn.ReLU(),
+            ]
+            last_dim = hidden_dim_3
+        else:
+            last_dim = hidden_dim_2
+
+        layers += [nn.Linear(last_dim, 1)]
+        self.fc = nn.Sequential(*layers)
 
     def forward(self, image_emb, tabular):
-        return self.fc(tabular).squeeze(dim=-1)  # Output shape: [batch]
+        return self.fc(tabular).squeeze(dim=-1)

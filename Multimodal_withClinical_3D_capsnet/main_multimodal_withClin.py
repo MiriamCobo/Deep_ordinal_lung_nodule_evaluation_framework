@@ -388,10 +388,12 @@ if __name__ == "__main__":
         # Select and reorder only the columns that match the training features
         prot_fp = df_fp[prot_cols]  # this ensures exact match with fitted scaler
         prot_fp_scaled = scaler.transform(prot_fp)
+        clin_fp = df_fp[clin_cols] ### revise this!!!!
+        clin_fp_scaled = scaler_clin.transform(clin_fp)
         img_emb = np.stack(df_fp["image_emb"].values)
         ids = df_fp["ID_proteinData"].tolist()
         labels = df_fp["GT_label"].values
-        fp_loader = DataLoader(MultimodalDataset(img_emb, prot_fp_scaled, labels, ids), batch_size=config_args.batch_size, shuffle=False)
+        fp_loader = DataLoader(MultimodalDataset(img_emb, prot_fp_scaled, clin_fp_scaled, labels, ids), batch_size=config_args.batch_size, shuffle=False)
 
         _, df_fp_preds = evaluate_model(model, fp_loader, device)
         # Count predictions

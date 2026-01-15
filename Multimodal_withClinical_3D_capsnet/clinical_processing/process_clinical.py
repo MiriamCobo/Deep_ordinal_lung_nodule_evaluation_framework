@@ -4,12 +4,11 @@ import numpy as np
 # read csv
 df = pd.read_csv('/gpfs/projects/computacion/cobom/data/ZZ_miriam/ProtoCapsExtension/Multimodal_withClinical_3D_capsnet/protein_processing/LungAmbitionMergedAllGroupUpdated3mar2025.csv')
 # filter
-columns_of_interest = ['ID_proteinData', 'Age', 'Sex', 'Smoking_pack_years', 
-                       'Family_history_lung_cancer', 'Personal_history_cancer']
+columns_of_interest = ['ID_proteinData', 'Age', 'Sex', 'Smoking_pack_years']
 df = df[columns_of_interest]
 # read excel
-df_excel = pd.read_excel('/gpfs/projects/computacion/cobom/data/LungAmbition/Excel/LungAmbition18octDef.xlsx', sheet_name='LungAmbition')
-df_excel = df_excel[['ID_proteinData', 'Emphysema']]
+df_excel = pd.read_excel('/gpfs/projects/computacion/cobom/data/LungAmbition/Excel/LungAmbition15janDEF.xlsx', sheet_name='LungAmbition')
+df_excel = df_excel[['ID_proteinData', 'Emphysema', 'Family_history_lung_cancer', 'Personal_history_cancer']]
 # drop columns where ID_proteinData is NaN
 df_excel = df_excel.dropna(subset=['ID_proteinData'])
 # treat ID_proteinData as string
@@ -34,4 +33,4 @@ df_final = df_final.drop(columns=["Sex"])
 # ensure size is 211 rows by 7 columns
 assert df_final.shape == (211, 7), f"Dataframe shape is {df_final.shape}, expected (211, 7)"
 # save to csv
-df_final.to_csv('/gpfs/projects/computacion/cobom/data/ZZ_miriam/ProtoCapsExtension/Multimodal_withClinical_3D_capsnet/clinical_processing/df_6clinical_variables.csv', index=False)
+df_final.to_csv('/gpfs/projects/computacion/cobom/data/ZZ_miriam/ProtoCapsExtension/Multimodal_withClinical_3D_capsnet/clinical_processing/df_6clinical_variables_15jan26.csv', index=False)
