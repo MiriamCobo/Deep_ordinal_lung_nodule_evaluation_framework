@@ -164,9 +164,9 @@ if __name__ == "__main__":
         test_ids = fold_data[fold_data["split"] == "test"]["ID_proteinData"]
 
         # Filter df_prot based on ID_proteinData
-        train_df = df_prot[df_prot["ID_proteinData"].isin(train_ids)]
-        val_df = df_prot[df_prot["ID_proteinData"].isin(val_ids)]
-        test_df = df_prot[df_prot["ID_proteinData"].isin(test_ids)]
+        train_df = df_prot[df_prot["ID_proteinData"].isin(train_ids)].copy()
+        val_df = df_prot[df_prot["ID_proteinData"].isin(val_ids)].copy()
+        test_df = df_prot[df_prot["ID_proteinData"].isin(test_ids)].copy()
         # print number of benign and lung cancer samples in each split
         print("Train set distribution:")
         print(train_df["Group"].value_counts())
@@ -388,8 +388,13 @@ if __name__ == "__main__":
         # Select and reorder only the columns that match the training features
         prot_fp = df_fp[prot_cols]  # this ensures exact match with fitted scaler
         prot_fp_scaled = scaler.transform(prot_fp)
-        clin_fp = df_fp[clin_cols] ### revise this!!!!
-        clin_fp_scaled = scaler_clin.transform(clin_fp)
+        # perprocess clinical features
+        # regression features
+        fp_clin_reg = scaler_clin.transform(df_fp[reg_clin_cols])
+        # binary features
+        fp_clin_bin = df_fp[bin_clin_cols].astype(float).replace({0: -0.5, 1: 0.5}).to_numpy()
+        # concatenate
+        clin_fp_scaled = np.concatenate([fp_clin_reg, fp_clin_bin], axis=1).astype("float32")
         img_emb = np.stack(df_fp["image_emb"].values)
         ids = df_fp["ID_proteinData"].tolist()
         labels = df_fp["GT_label"].values
@@ -409,29 +414,35 @@ if __name__ == "__main__":
         # columns names
         n_img_feats = np.stack(train_df["image_emb"].values).shape[1]
         n_prot_feats = len(prot_cols)
+        n_clin_feats = len(clin_cols)
 
         # Define image and protein feature names
         image_feature_names = [f"img_{i}" for i in range(n_img_feats)]
         protein_feature_names = prot_cols.tolist()  # Already valid names from the dataframe
+        clinical_feature_names = clin_cols
 
         # Concatenate to form full feature name list
-        feature_names = image_feature_names + protein_feature_names
+        feature_names = image_feature_names + protein_feature_names + clinical_feature_names
 
         # inputs
-        X_train = pd.DataFrame(np.concatenate([np.stack(train_df["image_emb"].values), train_df[prot_cols].values], axis=1),
+        X_train = pd.DataFrame(np.concatenate([np.stack(train_df["image_emb"].values), train_df[prot_cols].values, train_df[clin_cols].values], axis=1),
                         columns=feature_names)
-        X_val = pd.DataFrame(np.concatenate([np.stack(val_df["image_emb"].values), val_df[prot_cols].values], axis=1),
+        X_val = pd.DataFrame(np.concatenate([np.stack(val_df["image_emb"].values), val_df[prot_cols].values, val_df[clin_cols].values], axis=1),
                             columns=feature_names)
-        X_test = pd.DataFrame(np.concatenate([np.stack(test_df["image_emb"].values), test_df[prot_cols].values], axis=1),
+        X_test = pd.DataFrame(np.concatenate([np.stack(test_df["image_emb"].values), test_df[prot_cols].values, test_df[clin_cols].values], axis=1),
                             columns=feature_names)
 
         # Define a prediction function wrapper for SHAP
         def model_predict(X_numpy):
             X_tensor = torch.tensor(X_numpy, dtype=torch.float32)
+            img_dim = np.stack(test_df["image_emb"].values).shape[1]
+            prot_dim = len(prot_cols)
+            clin_dim = len(clin_cols)
             with torch.no_grad():
-                img_part = X_tensor[:, :np.stack(test_df["image_emb"].values).shape[1]]
-                prot_part = X_tensor[:, np.stack(test_df["image_emb"].values).shape[1]:]
-                preds = model(img_part, prot_part).cpu().numpy()
+                img_part = X_tensor[:, :img_dim]
+                prot_part = X_tensor[:, img_dim:img_dim + prot_dim]
+                clin_part = X_tensor[:, img_dim + prot_dim:img_dim + prot_dim + clin_dim]
+                preds = model(img_part, prot_part, clin_part).cpu().numpy()
             return preds
 
         # Create the KernelExplainer
@@ -446,10 +457,13 @@ if __name__ == "__main__":
 
         # Create summary dataframe
         mean_abs_shap = np.abs(shap_values).mean(axis=0)
+        n_img = np.stack(test_df["image_emb"].values).shape[1]
+        n_prot = len(prot_cols)
+        n_clin = len(clin_cols)
         shap_summary_df = pd.DataFrame({
             "mean_abs_shap": mean_abs_shap,
             "feature_name": X_test.columns.tolist(),
-            "feature_type": ["image"] * np.stack(test_df["image_emb"].values).shape[1] + ["protein"] * len(prot_cols),
+            "feature_type": (["image"] * n_img) + (["protein"] * n_prot) + (["clinical"] * n_clin),
             "feature_index": list(range(X_test.shape[1]))
         })
 
