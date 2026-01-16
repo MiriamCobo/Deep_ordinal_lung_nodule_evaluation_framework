@@ -6,7 +6,8 @@ import torch
 # --------------------
 HIDDEN_DIM_1 = 128
 HIDDEN_DIM_2 = 64
-HIDDEN_DIM_3 = 16   # set to an int (e.g., 8) if you want a 3rd layer by default
+HIDDEN_DIM_3 = 32   # set to an int (e.g., 8) if you want a 3rd layer by default
+HIDDEN_DIM_4 = 16
 DROPOUT_P = 0.25
 
 class MultimodalFCNN(nn.Module):
@@ -18,6 +19,7 @@ class MultimodalFCNN(nn.Module):
         hidden_dim_1=HIDDEN_DIM_1,
         hidden_dim_2=HIDDEN_DIM_2,
         hidden_dim_3=HIDDEN_DIM_3,
+        hidden_dim_4=HIDDEN_DIM_4,
         dropout_p=DROPOUT_P,
     ):
         super().__init__()
@@ -39,6 +41,14 @@ class MultimodalFCNN(nn.Module):
                 nn.ReLU(),
             ]
             last_dim = hidden_dim_3
+            # Optional fourth hidden layer (only if 3rd exists)
+            if hidden_dim_4 is not None:
+                layers += [
+                    nn.Dropout(dropout_p),
+                    nn.Linear(last_dim, hidden_dim_4),
+                    nn.ReLU(),
+                ]
+                last_dim = hidden_dim_4
         else:
             last_dim = hidden_dim_2
 
@@ -58,6 +68,7 @@ class ImageOnlyFCNN(nn.Module):
         hidden_dim_1=HIDDEN_DIM_1,
         hidden_dim_2=HIDDEN_DIM_2,
         hidden_dim_3=HIDDEN_DIM_3,
+        hidden_dim_4=HIDDEN_DIM_4,
         dropout_p=DROPOUT_P,
     ):
         super().__init__()
@@ -77,6 +88,14 @@ class ImageOnlyFCNN(nn.Module):
                 nn.ReLU(),
             ]
             last_dim = hidden_dim_3
+            # Optional fourth hidden layer (only if 3rd exists)
+            if hidden_dim_4 is not None:
+                layers += [
+                    nn.Dropout(dropout_p),
+                    nn.Linear(last_dim, hidden_dim_4),
+                    nn.ReLU(),
+                ]
+                last_dim = hidden_dim_4
         else:
             last_dim = hidden_dim_2
 
@@ -95,6 +114,7 @@ class ProteinOnlyFCNN(nn.Module):
         hidden_dim_1=HIDDEN_DIM_1,
         hidden_dim_2=HIDDEN_DIM_2,
         hidden_dim_3=HIDDEN_DIM_3,
+        hidden_dim_4=HIDDEN_DIM_4,
         dropout_p=DROPOUT_P,
     ):
         super().__init__()
@@ -114,6 +134,14 @@ class ProteinOnlyFCNN(nn.Module):
                 nn.ReLU(),
             ]
             last_dim = hidden_dim_3
+            # Optional fourth hidden layer (only if 3rd exists)
+            if hidden_dim_4 is not None:
+                layers += [
+                    nn.Dropout(dropout_p),
+                    nn.Linear(last_dim, hidden_dim_4),
+                    nn.ReLU(),
+                ]
+                last_dim = hidden_dim_4
         else:
             last_dim = hidden_dim_2
 
@@ -132,6 +160,7 @@ class ClinicalOnlyFCNN(nn.Module):
         hidden_dim_1=HIDDEN_DIM_1,
         hidden_dim_2=HIDDEN_DIM_2,
         hidden_dim_3=HIDDEN_DIM_3,
+        hidden_dim_4=HIDDEN_DIM_4,
         dropout_p=DROPOUT_P,
     ):
         super().__init__()
@@ -151,6 +180,14 @@ class ClinicalOnlyFCNN(nn.Module):
                 nn.ReLU(),
             ]
             last_dim = hidden_dim_3
+            # Optional fourth hidden layer (only if 3rd exists)
+            if hidden_dim_4 is not None:
+                layers += [
+                    nn.Dropout(dropout_p),
+                    nn.Linear(last_dim, hidden_dim_4),
+                    nn.ReLU(),
+                ]
+                last_dim = hidden_dim_4
         else:
             last_dim = hidden_dim_2
 
