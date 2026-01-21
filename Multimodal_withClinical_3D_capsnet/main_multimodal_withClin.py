@@ -227,9 +227,9 @@ if __name__ == "__main__":
         img_emb_mean = image_embeddings_train.mean()
 
         print("\n--- Value Comparison (Train Set) ---")
-        print(f"Protein Features -> Min: {prot_min:.4f}, Max: {prot_max:.4f}, Mean: {prot_mean:.4f}")
-        print(f"Clinical Features -> Min: {clin_min:.4f}, Max: {clin_max:.4f}, Mean: {clin_mean:.4f}")
-        print(f"Image Embeddings -> Min: {img_emb_min:.4f}, Max: {img_emb_max:.4f}, Mean: {img_emb_mean:.4f}")
+        print(f"Protein Features -> Min: {prot_min:.4f}, Max: {prot_max:.4f}, Mean: {prot_mean:.4f}, SD : {prot_values.std():.4f}")
+        print(f"Clinical Features -> Min: {clin_min:.4f}, Max: {clin_max:.4f}, Mean: {clin_mean:.4f}, SD : {clin_values.std():.4f}")
+        print(f"Image Embeddings -> Min: {img_emb_min:.4f}, Max: {img_emb_max:.4f}, Mean: {img_emb_mean:.4f}, SD : {image_embeddings_train.std():.4f}")
 
         train_loader = make_loader(train_df, config_args.batch_size, prot_cols, clin_cols, shuffle=True)
         val_loader = make_loader(val_df, config_args.batch_size, prot_cols, clin_cols, shuffle=False)
@@ -241,11 +241,19 @@ if __name__ == "__main__":
         print(f"Image embedding dimension: {image_emb_dim}, Protein embedding dimension: {protein_emb_dim}, Clinical embedding dimension: {clinical_emb_dim}")
 
         model = MultimodalFCNN(image_emb_dim, protein_emb_dim, clinical_emb_dim).to(device)
-        optimizer = optim.Adam(model.parameters(), lr=1e-3)
+        optimizer = optim.AdamW(model.parameters(), lr=1e-2, weight_decay=5e-3)
+        # scheduler = optim.lr_scheduler.ReduceLROnPlateau(
+        #     optimizer, mode="max", factor=0.5, patience=5, min_lr=1e-6
+        # )
+        scheduler = None
+
+        w0 = next(model.parameters()).detach().cpu().view(-1)[:5]
+        print("Fold", fold, "first weights:", w0.tolist())
 
         history = {'epoch': [], 'train_loss': [], 'train_acc':[], 'train_auc': [], 'val_acc': [], 'val_auc': []}
-        best_acc = 0.0
+        best_auc = 0.0
         patience = 20
+        min_epochs_train = 0
         patience_counter = 0
 
         for epoch in range(1, config_args.epochs):
@@ -257,6 +265,9 @@ if __name__ == "__main__":
             val_acc = val_metrics["accuracy"]
             val_auc = val_metrics["auc"]
 
+            if scheduler is not None:
+                scheduler.step(val_auc)
+
             history['epoch'].append(epoch)
             history['train_loss'].append(loss)
             history['train_acc'].append(train_acc)
@@ -266,24 +277,39 @@ if __name__ == "__main__":
 
             print(f"Epoch {epoch} - Train Loss: {loss:.4f} - Val Acc: {val_acc:.4f} - Val AUC: {val_auc:.4f}")
 
-            if val_acc > best_acc:
-                best_acc = val_acc
-                torch.save({
-                    'epoch': epoch,
-                    'model_state_dict': model.state_dict(),
-                    'optimizer_state_dict': optimizer.state_dict(),
-                    'best_val_accuracy': val_acc
-                }, os.path.join(config_args.path_to_save_outputs, "Model", f"model_{config_args.name_output_file}_fold{fold}.pth"))
-                patience_counter = 0
-                best_val_metrics = val_metrics
-                print("New best model saved")
+            if epoch < min_epochs_train:
+                # Don't early-stop before the minimum number of epochs
+                if val_auc > best_auc:
+                    best_auc = val_auc
+                    torch.save({
+                        'epoch': epoch,
+                        'model_state_dict': model.state_dict(),
+                        'optimizer_state_dict': optimizer.state_dict(),
+                        'best_val_auc': val_auc
+                    }, os.path.join(config_args.path_to_save_outputs, "Model", f"model_{config_args.name_output_file}_fold{fold}.pth"))
+                    best_val_metrics = val_metrics
+                    print("New best model saved (min-epoch phase)")
+                # IMPORTANT: do not increase patience here
             else:
-                patience_counter += 1
-                print(f"Early stopping patience: {patience_counter}/{patience}")
+                # Normal early-stopping phase
+                if val_auc > best_auc:
+                    best_auc = val_auc
+                    torch.save({
+                        'epoch': epoch,
+                        'model_state_dict': model.state_dict(),
+                        'optimizer_state_dict': optimizer.state_dict(),
+                        'best_val_auc': val_auc
+                    }, os.path.join(config_args.path_to_save_outputs, "Model", f"model_{config_args.name_output_file}_fold{fold}.pth"))
+                    patience_counter = 0
+                    best_val_metrics = val_metrics
+                    print("New best model saved")
+                else:
+                    patience_counter += 1
+                    print(f"Early stopping patience: {patience_counter}/{patience}")
 
-            if patience_counter >= patience:
-                print("Early stopping.")
-                break
+                if patience_counter >= patience:
+                    print("Early stopping.")
+                    break
 
         # Save training plot
         fig, axs = plt.subplots(1, 3, figsize=(18, 5))
