@@ -241,7 +241,7 @@ if __name__ == "__main__":
         print(f"Image embedding dimension: {image_emb_dim}, Protein embedding dimension: {protein_emb_dim}, Clinical embedding dimension: {clinical_emb_dim}")
 
         model = MultimodalFCNN(image_emb_dim, protein_emb_dim, clinical_emb_dim).to(device)
-        optimizer = optim.AdamW(model.parameters(), lr=1e-2, weight_decay=5e-3)
+        optimizer = optim.AdamW(model.parameters(), lr=1e-2, weight_decay=1e-3)
         # scheduler = optim.lr_scheduler.ReduceLROnPlateau(
         #     optimizer, mode="max", factor=0.5, patience=5, min_lr=1e-6
         # )
@@ -644,6 +644,8 @@ if __name__ == "__main__":
     image_error_color = "#0d3c63"
     protein_fill_color = "#e76f51"
     protein_error_color = "#843c2f"  # darker coral
+    clinical_fill_color = "#A8C686" # dark khaki
+    clinical_error_color = "#5F7F3A"  # darker khaki
     # Assign colors based on feature name
     bar_fill_colors = []
     bar_error_colors = []
@@ -652,6 +654,9 @@ if __name__ == "__main__":
         if name.startswith("img_"):
             bar_fill_colors.append(image_fill_color)
             bar_error_colors.append(image_error_color)
+        elif name in clin_cols:
+            bar_fill_colors.append(clinical_fill_color)
+            bar_error_colors.append(clinical_error_color)
         else:
             bar_fill_colors.append(protein_fill_color)
             bar_error_colors.append(protein_error_color)
@@ -707,6 +712,7 @@ if __name__ == "__main__":
     plt.xlabel("Features", fontsize=18, fontweight='bold')
     legend_handles = [
         mpatches.Patch(color=protein_fill_color, label="protein markers"),
+        mpatches.Patch(color=clinical_fill_color, label="clinical variables"),
         mpatches.Patch(color=image_fill_color, label="image embedding")
     ]
     plt.legend(handles=legend_handles, loc="upper right", frameon=False, fontsize=15)
