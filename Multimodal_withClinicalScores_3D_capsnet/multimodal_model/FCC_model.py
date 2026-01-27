@@ -5,7 +5,7 @@ import torch
 # Shared hyperparams
 # --------------------
 HIDDEN_DIM_1 = 32
-HIDDEN_DIM_2 = 2
+HIDDEN_DIM_2 = 16
 HIDDEN_DIM_3 = None
 HIDDEN_DIM_4 = None
 DROPOUT_P = 0.25
@@ -63,100 +63,100 @@ DROPOUT_P = 0.25
 #         x = torch.cat((image_emb, protein_emb, clin_emb), dim=1)
 #         return self.fc(x).squeeze(dim=-1)
 
+# class MultimodalFCNN_ConcatClinLastLayer(nn.Module):
+#     def __init__(
+#         self,
+#         image_emb_dim,
+#         protein_dim,
+#         clin_dim,
+#         hidden_dim_1=HIDDEN_DIM_1,
+#         hidden_dim_2=HIDDEN_DIM_2,
+#         hidden_dim_3=HIDDEN_DIM_3,
+#         hidden_dim_4=HIDDEN_DIM_4,
+#         dropout_p=DROPOUT_P,
+#         img_mid_dim=32,
+#         prot_mid_dim=16,
+#     ):
+#         super().__init__()
+
+#         # --- Modality-specific heads (image & protein only) ---
+#         self.img_head = nn.Sequential(
+#             nn.Linear(image_emb_dim, img_mid_dim),
+#             nn.LayerNorm(img_mid_dim),
+#             nn.ReLU(),
+#             nn.Dropout(dropout_p),
+#         )
+
+#         self.prot_head = nn.Sequential(
+#             nn.Linear(protein_dim, prot_mid_dim),
+#             nn.LayerNorm(prot_mid_dim),
+#             nn.ReLU(),
+#             nn.Dropout(dropout_p),
+#         )
+
+#         # --- Stage 1: fuse ONLY image+protein ---
+#         fused_ip_dim = img_mid_dim + prot_mid_dim
+
+#         layers = [
+#             nn.Linear(fused_ip_dim, hidden_dim_1),
+#             nn.LayerNorm(hidden_dim_1),
+#             nn.ReLU(),
+#         ]
+#         last_dim = hidden_dim_1
+
+#         if hidden_dim_2 is not None:
+#             layers += [
+#                 nn.Dropout(dropout_p),
+#                 nn.Linear(last_dim, hidden_dim_2),
+#                 nn.LayerNorm(hidden_dim_2),
+#                 nn.ReLU(),
+#             ]
+#             last_dim = hidden_dim_2
+
+#         if hidden_dim_3 is not None:
+#             layers += [
+#                 nn.Dropout(dropout_p),
+#                 nn.Linear(last_dim, hidden_dim_3),
+#                 nn.LayerNorm(hidden_dim_3),
+#                 nn.ReLU(),
+#             ]
+#             last_dim = hidden_dim_3
+
+#         if hidden_dim_4 is not None:
+#             layers += [
+#                 nn.Dropout(dropout_p),
+#                 nn.Linear(last_dim, hidden_dim_4),
+#                 nn.LayerNorm(hidden_dim_4),
+#                 nn.ReLU(),
+#             ]
+#             last_dim = hidden_dim_4
+
+#         self.fuse_ip = nn.Sequential(*layers)
+
+#         # --- Stage 2: concat RAW clinical at the end, then output ---
+#         self.out = nn.Linear(last_dim + clin_dim, 1)
+
+#         # He (Kaiming) initialization for all Linear layers
+#         self.apply(self._init_weights)
+
+#     @staticmethod
+#     def _init_weights(m):
+#         if isinstance(m, nn.Linear):
+#             nn.init.kaiming_normal_(m.weight, nonlinearity="relu")
+#             if m.bias is not None:
+#                 nn.init.zeros_(m.bias)
+
+#     def forward(self, image_emb, protein_emb, clin_emb):
+#         img_feat = self.img_head(image_emb)
+#         prot_feat = self.prot_head(protein_emb)
+
+#         x_ip = torch.cat((img_feat, prot_feat), dim=1)
+#         h = self.fuse_ip(x_ip)
+
+#         h_all = torch.cat((h, clin_emb), dim=1)  # <-- concat clinical ONLY here
+#         return self.out(h_all).squeeze(dim=-1)
+
 class MultimodalFCNN(nn.Module):
-    def __init__(
-        self,
-        image_emb_dim,
-        protein_dim,
-        clin_dim,
-        hidden_dim_1=HIDDEN_DIM_1,
-        hidden_dim_2=HIDDEN_DIM_2,
-        hidden_dim_3=HIDDEN_DIM_3,
-        hidden_dim_4=HIDDEN_DIM_4,
-        dropout_p=DROPOUT_P,
-        img_mid_dim=32,
-        prot_mid_dim=16,
-    ):
-        super().__init__()
-
-        # --- Modality-specific heads (image & protein only) ---
-        self.img_head = nn.Sequential(
-            nn.Linear(image_emb_dim, img_mid_dim),
-            nn.LayerNorm(img_mid_dim),
-            nn.ReLU(),
-            nn.Dropout(dropout_p),
-        )
-
-        self.prot_head = nn.Sequential(
-            nn.Linear(protein_dim, prot_mid_dim),
-            nn.LayerNorm(prot_mid_dim),
-            nn.ReLU(),
-            nn.Dropout(dropout_p),
-        )
-
-        # --- Stage 1: fuse ONLY image+protein ---
-        fused_ip_dim = img_mid_dim + prot_mid_dim
-
-        layers = [
-            nn.Linear(fused_ip_dim, hidden_dim_1),
-            nn.LayerNorm(hidden_dim_1),
-            nn.ReLU(),
-        ]
-        last_dim = hidden_dim_1
-
-        if hidden_dim_2 is not None:
-            layers += [
-                nn.Dropout(dropout_p),
-                nn.Linear(last_dim, hidden_dim_2),
-                nn.LayerNorm(hidden_dim_2),
-                nn.ReLU(),
-            ]
-            last_dim = hidden_dim_2
-
-        if hidden_dim_3 is not None:
-            layers += [
-                nn.Dropout(dropout_p),
-                nn.Linear(last_dim, hidden_dim_3),
-                nn.LayerNorm(hidden_dim_3),
-                nn.ReLU(),
-            ]
-            last_dim = hidden_dim_3
-
-        if hidden_dim_4 is not None:
-            layers += [
-                nn.Dropout(dropout_p),
-                nn.Linear(last_dim, hidden_dim_4),
-                nn.LayerNorm(hidden_dim_4),
-                nn.ReLU(),
-            ]
-            last_dim = hidden_dim_4
-
-        self.fuse_ip = nn.Sequential(*layers)
-
-        # --- Stage 2: concat RAW clinical at the end, then output ---
-        self.out = nn.Linear(last_dim + clin_dim, 1)
-
-        # He (Kaiming) initialization for all Linear layers
-        self.apply(self._init_weights)
-
-    @staticmethod
-    def _init_weights(m):
-        if isinstance(m, nn.Linear):
-            nn.init.kaiming_normal_(m.weight, nonlinearity="relu")
-            if m.bias is not None:
-                nn.init.zeros_(m.bias)
-
-    def forward(self, image_emb, protein_emb, clin_emb):
-        img_feat = self.img_head(image_emb)
-        prot_feat = self.prot_head(protein_emb)
-
-        x_ip = torch.cat((img_feat, prot_feat), dim=1)
-        h = self.fuse_ip(x_ip)
-
-        h_all = torch.cat((h, clin_emb), dim=1)  # <-- concat clinical ONLY here
-        return self.out(h_all).squeeze(dim=-1)
-
-class MultimodalFCNN_WithMidDim(nn.Module):
     def __init__(
         self,
         image_emb_dim,
