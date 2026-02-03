@@ -75,9 +75,9 @@ for fold in range(n_folds):
     # Diagonal
     ax.plot([0, 1], [0, 1], linestyle='--', color='gray', linewidth=1)
 
-    ax.set_xlabel("Sensitivity", fontsize=15, fontweight="bold")
+    ax.set_xlabel("1 - Specificity", fontsize=15, fontweight="bold")
     if fold == 0:
-        ax.set_ylabel("1 - Specificity", fontsize=15, fontweight="bold")
+        ax.set_ylabel("Sensitivity", fontsize=15, fontweight="bold")
     ax.tick_params(labelsize=12)
     ax.grid(False)
     ax.legend(fontsize=14, loc="lower right")

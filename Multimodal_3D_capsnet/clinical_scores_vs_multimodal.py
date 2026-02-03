@@ -134,16 +134,16 @@ n_folds = 3
 
 model_colors = {
     "Multimodal": "#2a9d8f",
-    "MAYO": "#1f77b4",
-    "MAYO_PET": "#ff7f0e",
-    "BROCK": "#9467bd",
+    "Mayo": "#d62728",       # dark pink
+    "Mayo-PET": "#9467bd",   # purple
+    "Brock": "#b8860b"        # gold
 }
 
 line_styles = {
     "Multimodal": "-",
-    "MAYO": "--",
-    "MAYO_PET": ":",
-    "BROCK": "-.",
+    "Mayo": "--",
+    "Mayo-PET": ":",
+    "Brock": "-.",
 }
 
 # Load scores
@@ -181,9 +181,9 @@ for fold in range(n_folds):
 
     models = {
         "Multimodal": multimodal_scores,
-        "MAYO": mayo_scores,
-        "MAYO_PET": mayo_pet_scores,
-        "BROCK": brock_scores,
+        "Mayo": mayo_scores,
+        "Mayo-PET": mayo_pet_scores,
+        "Brock": brock_scores,
     }
 
     for model_name, scores in models.items():
@@ -221,7 +221,7 @@ for fold in range(n_folds):
 fig, axes = plt.subplots(1, n_folds, figsize=(18, 6))
 titles = ["a) Fold 1", "b) Fold 2", "c) Fold 3"]
 x_pos = [0.05, 0.38, 0.70]
-y_pos = 0.95
+y_pos = 0.99
 for fold in range(n_folds):
     ax = axes[fold]
     for model_name, color in model_colors.items():
@@ -241,7 +241,7 @@ for fold in range(n_folds):
     fig.text(x_pos[fold], y_pos, titles[fold], fontsize=16, fontweight='bold', ha='left', va='bottom')
 
 plt.tight_layout()
-plt.savefig(os.path.join(path_to_save_figs, "roc_curves_all_folds_models.png"), dpi=300, bbox_inches="tight")
+plt.savefig(os.path.join(path_to_save_figs, "roc_curves_ClinicalScores.png"), dpi=300, bbox_inches="tight")
 plt.close()
 
 # Bar plot of metrics

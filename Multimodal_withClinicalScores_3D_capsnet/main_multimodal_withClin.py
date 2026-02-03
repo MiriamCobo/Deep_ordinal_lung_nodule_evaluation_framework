@@ -74,7 +74,7 @@ if __name__ == "__main__":
     original_stdout = sys.stdout
     print(config_args)
 
-    seed = 4
+    seed = 3
     torch.manual_seed(seed)
     torch.cuda.manual_seed(seed)
     np.random.seed(seed)
@@ -290,6 +290,7 @@ if __name__ == "__main__":
                         'best_val_auc': val_auc
                     }, os.path.join(config_args.path_to_save_outputs, "Model", f"model_{config_args.name_output_file}_fold{fold}.pth"))
                     best_val_metrics = val_metrics
+                    best_state = copy.deepcopy(model.state_dict())
                     print("New best model saved (min-epoch phase)")
                 # IMPORTANT: do not increase patience here
             else:
@@ -304,6 +305,7 @@ if __name__ == "__main__":
                     }, os.path.join(config_args.path_to_save_outputs, "Model", f"model_{config_args.name_output_file}_fold{fold}.pth"))
                     patience_counter = 0
                     best_val_metrics = val_metrics
+                    best_state = copy.deepcopy(model.state_dict())
                     print("New best model saved")
                 else:
                     patience_counter += 1
@@ -349,7 +351,7 @@ if __name__ == "__main__":
         # Load best model for test
         # checkpoint = torch.load(os.path.join(config_args.path_to_save_outputs, "Model", f"model_fold{fold}.pth"), map_location=device)
         # model.load_state_dict(checkpoint['model_state_dict'])
-
+        model.load_state_dict(best_state)
         test_metrics, df_preds_test = evaluate_model(model, test_loader, device)
         # save df_preds_test to CSV indicating fold number
         df_preds_test.to_csv(os.path.join(config_args.path_to_save_outputs, "Test", f"test_predictions_{config_args.name_output_file}_fold{fold}.csv"), index=False)

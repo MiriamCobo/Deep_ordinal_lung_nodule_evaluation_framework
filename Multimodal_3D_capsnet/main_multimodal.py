@@ -346,8 +346,8 @@ if __name__ == "__main__":
 
         _, df_fp_preds = evaluate_model(model, fp_loader, device)
         # Count predictions
-        count_pos = (df_fp_preds["pred"] >= 0.5).sum()
-        count_neg = (df_fp_preds["pred"] < 0.5).sum()
+        count_pos = (df_fp_preds["pred"] >= metrics_youden["threshold_used"]).sum()
+        count_neg = (df_fp_preds["pred"] < metrics_youden["threshold_used"]).sum()
         false_positive_predictions[fold] = {"LC": int(count_pos), "Benign": int(count_neg)}
         sys.stdout.flush()
 

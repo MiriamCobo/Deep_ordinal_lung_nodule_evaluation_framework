@@ -25,25 +25,26 @@ import seaborn as sns
 import matplotlib.patches as mpatches
 
 class MultimodalDataset(torch.utils.data.Dataset):
-    def __init__(self, image_emb, protein_emb, labels, ids):
+    def __init__(self, image_emb, protein_emb, clin_emb, labels, ids):
         self.image_emb = torch.tensor(image_emb, dtype=torch.float32)
         self.protein_emb = torch.tensor(protein_emb, dtype=torch.float32)
+        self.clin_emb = torch.tensor(clin_emb, dtype=torch.float32)
         self.labels = torch.tensor(labels, dtype=torch.float32)
         self.ids = ids
 
     def __getitem__(self, idx):
-        return self.image_emb[idx], self.protein_emb[idx], self.labels[idx], self.ids[idx]
+        return self.image_emb[idx], self.protein_emb[idx], self.clin_emb[idx], self.labels[idx], self.ids[idx]
 
     def __len__(self):
         return len(self.labels)
 
-def make_loader(df, batch_size, shuffle=False):
+def make_loader(df, batch_size, prot_cols, clin_cols, shuffle=False):
     img_emb = np.stack(df["image_emb"].values)
-    prot_cols = df_prot.columns.difference(["ID_proteinData", "Group", "GT_label", "image_emb"])
-    prot_emb = np.stack(df[prot_cols].values)
+    prot_emb = df[prot_cols].to_numpy(dtype=np.float32) ## 
+    clin_emb = df[clin_cols].values.astype(np.float32)
     labels = df["GT_label"].astype(np.float32).values
     ids = df["ID_proteinData"].tolist()
-    return DataLoader(MultimodalDataset(img_emb, prot_emb, labels, ids), batch_size=batch_size, shuffle=shuffle)
+    return DataLoader(MultimodalDataset(img_emb, prot_emb, clin_emb, labels, ids), batch_size=batch_size, shuffle=shuffle)
 
 if __name__ == "__main__":
     import argparse
@@ -51,7 +52,7 @@ if __name__ == "__main__":
     import json
     from types import SimpleNamespace
 
-    parser = argparse.ArgumentParser(description="Multimodal")
+    parser = argparse.ArgumentParser(description="proteinOnly")
     parser.add_argument('--config', type=str, default="config_proteinOnly.json", help="Path to JSON config file")
     args = parser.parse_args()
     if os.path.exists(args.config):
@@ -73,19 +74,45 @@ if __name__ == "__main__":
     original_stdout = sys.stdout
     print(config_args)
 
-    seed = 2
+    seed = 4
     torch.manual_seed(seed)
     torch.cuda.manual_seed(seed)
     np.random.seed(seed)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     n_folds = 3
-
+    
+    # read protein data
     df_prot = pd.read_csv(config_args.path_to_protein_csv)
     df_prot["GT_label"] = df_prot["Group"].replace({"Lung_Cancer": 1, "Benign_Nodules": 0})
-
     df_fp = df_prot[df_prot["Group"] == "False_Positive"].copy()
     df_prot = df_prot[df_prot["Group"].isin(["Lung_Cancer", "Benign_Nodules"])]
+    # ensure that patient_ids in df_prot and df_fp are in id_to_emb
+    df_prot["ID_proteinData"] = df_prot["ID_proteinData"].astype(str)
+    df_fp["ID_proteinData"] = df_fp["ID_proteinData"].astype(str)
+
+    ### new: read scores data
+    df_clin = pd.read_excel(config_args.path_to_scores_xlsx, sheet_name="SCORES")
+    # rename column "Patient" to "ID_proteinData"
+    df_clin = df_clin.rename(columns={"Patient": "ID_proteinData"})
+    df_clin["ID_proteinData"] = df_clin["ID_proteinData"].astype(str)
+    # create new columns named MayoPET_Mayo and Brock
+    df_clin['MayoPET_Mayo'] = np.where(~df_clin["MAYO (PET, %)"].isna(), df_clin["MAYO (PET, %)"], df_clin["MAYO (%)"]) / 100
+    df_clin['Brock'] = df_clin["Cancer_Probability BROCK (%)"].values / 100
+    # drop all columns except ID_proteinData, MayoPET_Mayo, Brock
+    df_clin = df_clin[["ID_proteinData", "MayoPET_Mayo", "Brock"]]
+    # print shape df_clin
+    print("Clinical scores shape:", df_clin.shape, "columns:", df_clin.columns.tolist())
+    ### end new
+
+    # merge dataframes on ID_proteinData
+    df_prot = df_prot.merge(df_clin, on="ID_proteinData", how="inner")
+    df_fp = df_fp.merge(df_clin, on="ID_proteinData", how="inner") # revise we dont lose patients
+
+    # define type of clinical variables
+    reg_clin_cols = ["MayoPET_Mayo", "Brock"]
+    clin_cols = reg_clin_cols
+    
     # print number of lung cancer and benign nodules in df_prot
     print("Lung Cancer:", df_prot[df_prot["Group"] == "Lung_Cancer"].shape[0])
     print("Benign Nodules:", df_prot[df_prot["Group"] == "Benign_Nodules"].shape[0])
@@ -97,9 +124,6 @@ if __name__ == "__main__":
 
     emb_data = np.load(config_args.path_to_embeddings, allow_pickle=True)
     id_to_emb = dict(zip(emb_data["patient_ids"], emb_data["features"]))
-    # ensure that patient_ids in df_prot and df_fp are in id_to_emb
-    df_prot["ID_proteinData"] = df_prot["ID_proteinData"].astype(str)
-    df_fp["ID_proteinData"] = df_fp["ID_proteinData"].astype(str)
     print("Number of patient IDs in df_prot:", df_prot["ID_proteinData"].nunique())
     print("Number of patient IDs in df_fp:", df_fp["ID_proteinData"].nunique())
     print("Number of patient IDs in id_to_emb:", len(id_to_emb))
@@ -108,6 +132,7 @@ if __name__ == "__main__":
     df_prot["image_emb"] = df_prot["ID_proteinData"].map(id_to_emb)
     df_fp = df_fp[df_fp["ID_proteinData"].isin(id_to_emb)]
     df_fp["image_emb"] = df_fp["ID_proteinData"].map(id_to_emb)
+
     print("After filtering for patients with embeddings:")
     print("---- Main Dataset ----")
     print(df_prot["Group"].value_counts())
@@ -117,6 +142,17 @@ if __name__ == "__main__":
     emb_counts = Counter(emb_data["patient_ids"])
     multi_emb_patients = sum(1 for pid, count in emb_counts.items() if count > 1)
     print(f"Number of patients with more than one image embedding: {multi_emb_patients}")
+
+    for name, df in [("df_prot", df_prot), ("df_fp", df_fp)]:
+        nan_rows = df[df.isna().any(axis=1)]
+        if not nan_rows.empty:
+            print(f"\n--- NaN detected in {name} ---")
+            for idx, row in nan_rows.iterrows():
+                # Get list of columns that are NaN for this specific row
+                nan_cols = row.index[row.isna()].tolist()
+                print(f"ID: {row['ID_proteinData']} | Columns: {nan_cols}")
+        else:
+            print(f"\nNo NaN values found in {name}.")
 
     all_metrics = []
     all_metrics_youden = []
@@ -136,9 +172,9 @@ if __name__ == "__main__":
         test_ids = fold_data[fold_data["split"] == "test"]["ID_proteinData"]
 
         # Filter df_prot based on ID_proteinData
-        train_df = df_prot[df_prot["ID_proteinData"].isin(train_ids)]
-        val_df = df_prot[df_prot["ID_proteinData"].isin(val_ids)]
-        test_df = df_prot[df_prot["ID_proteinData"].isin(test_ids)]
+        train_df = df_prot[df_prot["ID_proteinData"].isin(train_ids)].copy()
+        val_df = df_prot[df_prot["ID_proteinData"].isin(val_ids)].copy()
+        test_df = df_prot[df_prot["ID_proteinData"].isin(test_ids)].copy()
         # print number of benign and lung cancer samples in each split
         print("Train set distribution:")
         print(train_df["Group"].value_counts())
@@ -148,11 +184,18 @@ if __name__ == "__main__":
         print(test_df["Group"].value_counts())
 
         # Fit scaler only on train protein features
-        prot_cols = df_prot.columns.difference(["ID_proteinData", "Group", "GT_label", "image_emb"])
+        prot_cols = df_prot.columns.difference(["ID_proteinData", "Group", "GT_label", "image_emb"] + clin_cols)
         scaler = MinMaxScaler(feature_range=(-0.5, 0.5))
         train_df.loc[:, prot_cols] = scaler.fit_transform(train_df[prot_cols])
         val_df.loc[:, prot_cols] = scaler.transform(val_df[prot_cols])
         test_df.loc[:, prot_cols] = scaler.transform(test_df[prot_cols])
+
+        # scaler on clinical features
+        # Regression: MinMaxScaler (-0.5, 0.5)
+        scaler_clin = MinMaxScaler(feature_range=(-0.5, 0.5))
+        train_df.loc[:, reg_clin_cols] = scaler_clin.fit_transform(train_df[reg_clin_cols])
+        val_df.loc[:, reg_clin_cols] = scaler_clin.transform(val_df[reg_clin_cols])
+        test_df.loc[:, reg_clin_cols] = scaler_clin.transform(test_df[reg_clin_cols])
 
         # === Compute pos_weight from training data ===
         n_pos = (train_df["GT_label"] == 1).sum()
@@ -166,12 +209,18 @@ if __name__ == "__main__":
             pos_weight = torch.tensor([n_neg / n_pos], dtype=torch.float32).to(device)
         print("Pos weight:", pos_weight.item())
 
-        # ---- Compare value distributions between protein and image embeddings ----
+        # ---- Compare value distributions between protein, clinical and image embeddings ----
         # Protein stats (only training set, already scaled)
         prot_values = train_df[prot_cols].values
         prot_min = prot_values.min()
         prot_max = prot_values.max()
         prot_mean = prot_values.mean()
+
+        # Clinical stats (only training set, already scaled)
+        clin_values = train_df[clin_cols].values
+        clin_min = clin_values.min()
+        clin_max = clin_values.max()
+        clin_mean = clin_values.mean()
 
         # Image embedding stats (extracting from list of arrays)
         image_embeddings_train = np.stack(train_df["image_emb"].values)
@@ -180,23 +229,33 @@ if __name__ == "__main__":
         img_emb_mean = image_embeddings_train.mean()
 
         print("\n--- Value Comparison (Train Set) ---")
-        print(f"Protein Features -> Min: {prot_min:.4f}, Max: {prot_max:.4f}, Mean: {prot_mean:.4f}")
-        print(f"Image Embeddings -> Min: {img_emb_min:.4f}, Max: {img_emb_max:.4f}, Mean: {img_emb_mean:.4f}")
+        print(f"Protein Features -> Min: {prot_min:.4f}, Max: {prot_max:.4f}, Mean: {prot_mean:.4f}, SD : {prot_values.std():.4f}")
+        print(f"Clinical Features -> Min: {clin_min:.4f}, Max: {clin_max:.4f}, Mean: {clin_mean:.4f}, SD : {clin_values.std():.4f}")
+        print(f"Image Embeddings -> Min: {img_emb_min:.4f}, Max: {img_emb_max:.4f}, Mean: {img_emb_mean:.4f}, SD : {image_embeddings_train.std():.4f}")
 
-        train_loader = make_loader(train_df, config_args.batch_size, shuffle=True)
-        val_loader = make_loader(val_df, config_args.batch_size, shuffle=False)
-        test_loader = make_loader(test_df, config_args.batch_size, shuffle=False)
+        train_loader = make_loader(train_df, config_args.batch_size, prot_cols, clin_cols, shuffle=True)
+        val_loader = make_loader(val_df, config_args.batch_size, prot_cols, clin_cols, shuffle=False)
+        test_loader = make_loader(test_df, config_args.batch_size, prot_cols, clin_cols, shuffle=False)
 
         image_emb_dim = next(iter(train_loader))[0].shape[1]
         protein_emb_dim = next(iter(train_loader))[1].shape[1]
-        print(f"Image embedding dimension: {image_emb_dim}, Protein embedding dimension: {protein_emb_dim}")
+        clinical_emb_dim = next(iter(train_loader))[2].shape[1]
+        print(f"Image embedding dimension: {image_emb_dim}, Protein embedding dimension: {protein_emb_dim}, Clinical embedding dimension: {clinical_emb_dim}")
 
-        model = ProteinOnlyFCNN(image_emb_dim, protein_emb_dim).to(device)
-        optimizer = optim.Adam(model.parameters(), lr=1e-3)
+        model = ProteinOnlyFCNN(image_emb_dim, protein_emb_dim, clinical_emb_dim).to(device)
+        optimizer = optim.AdamW(model.parameters(), lr=1e-2, weight_decay=1e-3)
+        # scheduler = optim.lr_scheduler.ReduceLROnPlateau(
+        #     optimizer, mode="max", factor=0.5, patience=5, min_lr=1e-6
+        # )
+        scheduler = None
+
+        w0 = next(model.parameters()).detach().cpu().view(-1)[:5]
+        print("Fold", fold, "first weights:", w0.tolist())
 
         history = {'epoch': [], 'train_loss': [], 'train_acc':[], 'train_auc': [], 'val_acc': [], 'val_auc': []}
-        best_acc = 0.0
+        best_auc = 0.0
         patience = 20
+        min_epochs_train = 0
         patience_counter = 0
 
         for epoch in range(1, config_args.epochs):
@@ -208,6 +267,9 @@ if __name__ == "__main__":
             val_acc = val_metrics["accuracy"]
             val_auc = val_metrics["auc"]
 
+            if scheduler is not None:
+                scheduler.step(val_auc)
+
             history['epoch'].append(epoch)
             history['train_loss'].append(loss)
             history['train_acc'].append(train_acc)
@@ -217,24 +279,41 @@ if __name__ == "__main__":
 
             print(f"Epoch {epoch} - Train Loss: {loss:.4f} - Val Acc: {val_acc:.4f} - Val AUC: {val_auc:.4f}")
 
-            if val_acc > best_acc:
-                best_acc = val_acc
-                torch.save({
-                    'epoch': epoch,
-                    'model_state_dict': model.state_dict(),
-                    'optimizer_state_dict': optimizer.state_dict(),
-                    'best_val_accuracy': val_acc
-                }, os.path.join(config_args.path_to_save_outputs, "Model", f"model_{config_args.name_output_file}_fold{fold}.pth"))
-                patience_counter = 0
-                best_val_metrics = val_metrics
-                print("New best model saved")
+            if epoch < min_epochs_train:
+                # Don't early-stop before the minimum number of epochs
+                if val_auc > best_auc:
+                    best_auc = val_auc
+                    torch.save({
+                        'epoch': epoch,
+                        'model_state_dict': model.state_dict(),
+                        'optimizer_state_dict': optimizer.state_dict(),
+                        'best_val_auc': val_auc
+                    }, os.path.join(config_args.path_to_save_outputs, "Model", f"model_{config_args.name_output_file}_fold{fold}.pth"))
+                    best_val_metrics = val_metrics
+                    best_state = copy.deepcopy(model.state_dict())
+                    print("New best model saved (min-epoch phase)")
+                # IMPORTANT: do not increase patience here
             else:
-                patience_counter += 1
-                print(f"Early stopping patience: {patience_counter}/{patience}")
+                # Normal early-stopping phase
+                if val_auc > best_auc:
+                    best_auc = val_auc
+                    torch.save({
+                        'epoch': epoch,
+                        'model_state_dict': model.state_dict(),
+                        'optimizer_state_dict': optimizer.state_dict(),
+                        'best_val_auc': val_auc
+                    }, os.path.join(config_args.path_to_save_outputs, "Model", f"model_{config_args.name_output_file}_fold{fold}.pth"))
+                    patience_counter = 0
+                    best_val_metrics = val_metrics
+                    best_state = copy.deepcopy(model.state_dict())
+                    print("New best model saved")
+                else:
+                    patience_counter += 1
+                    print(f"Early stopping patience: {patience_counter}/{patience}")
 
-            if patience_counter >= patience:
-                print("Early stopping.")
-                break
+                if patience_counter >= patience:
+                    print("Early stopping.")
+                    break
 
         # Save training plot
         fig, axs = plt.subplots(1, 3, figsize=(18, 5))
@@ -272,7 +351,7 @@ if __name__ == "__main__":
         # Load best model for test
         # checkpoint = torch.load(os.path.join(config_args.path_to_save_outputs, "Model", f"model_fold{fold}.pth"), map_location=device)
         # model.load_state_dict(checkpoint['model_state_dict'])
-
+        model.load_state_dict(best_state)
         test_metrics, df_preds_test = evaluate_model(model, test_loader, device)
         # save df_preds_test to CSV indicating fold number
         df_preds_test.to_csv(os.path.join(config_args.path_to_save_outputs, "Test", f"test_predictions_{config_args.name_output_file}_fold{fold}.csv"), index=False)
@@ -339,15 +418,18 @@ if __name__ == "__main__":
         # Select and reorder only the columns that match the training features
         prot_fp = df_fp[prot_cols]  # this ensures exact match with fitted scaler
         prot_fp_scaled = scaler.transform(prot_fp)
+        # perprocess clinical features
+        # regression features
+        clin_fp_scaled = scaler_clin.transform(df_fp[reg_clin_cols])
         img_emb = np.stack(df_fp["image_emb"].values)
         ids = df_fp["ID_proteinData"].tolist()
         labels = df_fp["GT_label"].values
-        fp_loader = DataLoader(MultimodalDataset(img_emb, prot_fp_scaled, labels, ids), batch_size=config_args.batch_size, shuffle=False)
+        fp_loader = DataLoader(MultimodalDataset(img_emb, prot_fp_scaled, clin_fp_scaled, labels, ids), batch_size=config_args.batch_size, shuffle=False)
 
         _, df_fp_preds = evaluate_model(model, fp_loader, device)
         # Count predictions
-        count_pos = (df_fp_preds["pred"] >= 0.5).sum()
-        count_neg = (df_fp_preds["pred"] < 0.5).sum()
+        count_pos = (df_fp_preds["pred"] >= metrics_youden["threshold_used"]).sum()
+        count_neg = (df_fp_preds["pred"] < metrics_youden["threshold_used"]).sum()
         false_positive_predictions[fold] = {"LC": int(count_pos), "Benign": int(count_neg)}
         sys.stdout.flush()
 
@@ -358,29 +440,35 @@ if __name__ == "__main__":
         # columns names
         n_img_feats = np.stack(train_df["image_emb"].values).shape[1]
         n_prot_feats = len(prot_cols)
+        n_clin_feats = len(clin_cols)
 
         # Define image and protein feature names
         image_feature_names = [f"img_{i}" for i in range(n_img_feats)]
         protein_feature_names = prot_cols.tolist()  # Already valid names from the dataframe
+        clinical_feature_names = clin_cols
 
         # Concatenate to form full feature name list
-        feature_names = image_feature_names + protein_feature_names
+        feature_names = image_feature_names + protein_feature_names + clinical_feature_names
 
         # inputs
-        X_train = pd.DataFrame(np.concatenate([np.stack(train_df["image_emb"].values), train_df[prot_cols].values], axis=1),
+        X_train = pd.DataFrame(np.concatenate([np.stack(train_df["image_emb"].values), train_df[prot_cols].values, train_df[clin_cols].values], axis=1),
                         columns=feature_names)
-        X_val = pd.DataFrame(np.concatenate([np.stack(val_df["image_emb"].values), val_df[prot_cols].values], axis=1),
+        X_val = pd.DataFrame(np.concatenate([np.stack(val_df["image_emb"].values), val_df[prot_cols].values, val_df[clin_cols].values], axis=1),
                             columns=feature_names)
-        X_test = pd.DataFrame(np.concatenate([np.stack(test_df["image_emb"].values), test_df[prot_cols].values], axis=1),
+        X_test = pd.DataFrame(np.concatenate([np.stack(test_df["image_emb"].values), test_df[prot_cols].values, test_df[clin_cols].values], axis=1),
                             columns=feature_names)
 
         # Define a prediction function wrapper for SHAP
         def model_predict(X_numpy):
             X_tensor = torch.tensor(X_numpy, dtype=torch.float32)
+            img_dim = np.stack(test_df["image_emb"].values).shape[1]
+            prot_dim = len(prot_cols)
+            clin_dim = len(clin_cols)
             with torch.no_grad():
-                img_part = X_tensor[:, :np.stack(test_df["image_emb"].values).shape[1]]
-                prot_part = X_tensor[:, np.stack(test_df["image_emb"].values).shape[1]:]
-                preds = model(img_part, prot_part).cpu().numpy()
+                img_part = X_tensor[:, :img_dim]
+                prot_part = X_tensor[:, img_dim:img_dim + prot_dim]
+                clin_part = X_tensor[:, img_dim + prot_dim:img_dim + prot_dim + clin_dim]
+                preds = model(img_part, prot_part, clin_part).cpu().numpy()
             return preds
 
         # Create the KernelExplainer
@@ -395,10 +483,13 @@ if __name__ == "__main__":
 
         # Create summary dataframe
         mean_abs_shap = np.abs(shap_values).mean(axis=0)
+        n_img = np.stack(test_df["image_emb"].values).shape[1]
+        n_prot = len(prot_cols)
+        n_clin = len(clin_cols)
         shap_summary_df = pd.DataFrame({
             "mean_abs_shap": mean_abs_shap,
             "feature_name": X_test.columns.tolist(),
-            "feature_type": ["image"] * np.stack(test_df["image_emb"].values).shape[1] + ["protein"] * len(prot_cols),
+            "feature_type": (["image"] * n_img) + (["protein"] * n_prot) + (["clinical"] * n_clin),
             "feature_index": list(range(X_test.shape[1]))
         })
 
@@ -524,7 +615,7 @@ if __name__ == "__main__":
 
     # save ranking
     shap_matrix_sorted.to_csv(os.path.join(config_args.path_to_save_outputs, "Test", f"global_shap_feature_ranking_{config_args.name_output_file}.csv"))
-    top_n_features = 33  # Number of top features to display
+    top_n_features = 50  # Number of top features to display
     top_features = shap_matrix_sorted.head(top_n_features)
     print(f'Top {top_n_features} features based on mean relative importance:')
     print(top_features[["mean_relative_importance", "std_relative_importance"]])
@@ -553,6 +644,8 @@ if __name__ == "__main__":
     image_error_color = "#0d3c63"
     protein_fill_color = "#e76f51"
     protein_error_color = "#843c2f"  # darker coral
+    clinical_fill_color = "#A8C686" # dark khaki
+    clinical_error_color = "#5F7F3A"  # darker khaki
     # Assign colors based on feature name
     bar_fill_colors = []
     bar_error_colors = []
@@ -561,6 +654,9 @@ if __name__ == "__main__":
         if name.startswith("img_"):
             bar_fill_colors.append(image_fill_color)
             bar_error_colors.append(image_error_color)
+        elif name in clin_cols:
+            bar_fill_colors.append(clinical_fill_color)
+            bar_error_colors.append(clinical_error_color)
         else:
             bar_fill_colors.append(protein_fill_color)
             bar_error_colors.append(protein_error_color)
@@ -614,11 +710,12 @@ if __name__ == "__main__":
 
     plt.ylabel("Normalized SHAP values", fontsize=18, fontweight='bold', labelpad=15)
     plt.xlabel("Features", fontsize=18, fontweight='bold')
-    # legend_handles = [
-    #     mpatches.Patch(color=protein_fill_color, label="protein markers"),
-    #     mpatches.Patch(color=image_fill_color, label="image embedding")
-    # ]
-    # plt.legend(handles=legend_handles, loc="upper right", frameon=False, fontsize=15)
+    legend_handles = [
+        mpatches.Patch(color=protein_fill_color, label="protein markers"),
+        mpatches.Patch(color=clinical_fill_color, label="clinical variables"),
+        mpatches.Patch(color=image_fill_color, label="image embedding")
+    ]
+    plt.legend(handles=legend_handles, loc="upper right", frameon=False, fontsize=15)
     # plt.title(f"Top {top_n_features} Features by Normalized SHAP Values", fontsize=14, weight='bold')
     plt.tight_layout()
     # plt.grid(axis="y", linestyle="--", alpha=0.5)
