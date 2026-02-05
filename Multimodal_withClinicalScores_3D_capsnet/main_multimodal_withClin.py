@@ -74,7 +74,7 @@ if __name__ == "__main__":
     original_stdout = sys.stdout
     print(config_args)
 
-    seed = 3
+    seed = 4
     torch.manual_seed(seed)
     torch.cuda.manual_seed(seed)
     np.random.seed(seed)
@@ -160,6 +160,7 @@ if __name__ == "__main__":
     all_metrics_09_sensitivity = []
     all_metrics_098_sensitivity = []
     false_positive_predictions = {}
+    false_positive_prediction_ids = {}
 
     for fold in range(n_folds):
         print(f"\n=== Fold {fold} ===")
@@ -431,6 +432,10 @@ if __name__ == "__main__":
         count_pos = (df_fp_preds["pred"] >= metrics_youden["threshold_used"]).sum()
         count_neg = (df_fp_preds["pred"] < metrics_youden["threshold_used"]).sum()
         false_positive_predictions[fold] = {"LC": int(count_pos), "Benign": int(count_neg)}
+        false_positive_prediction_ids[fold] = {
+            "LC": df_fp_preds.loc[df_fp_preds["pred"] >= metrics_youden["threshold_used"], "ID_proteinData"].tolist(),
+            "Benign": df_fp_preds.loc[df_fp_preds["pred"] < metrics_youden["threshold_used"], "ID_proteinData"].tolist(),
+        }
         sys.stdout.flush()
 
         print("Shap values for fold", fold)
@@ -593,7 +598,7 @@ if __name__ == "__main__":
     print("\nFalse Positive predictions by fold:")
     for fold, counts in false_positive_predictions.items():
         print(f"Fold {fold}: {counts['LC']} lung cancer, {counts['Benign']} benign nodules")
-
+        print(f"  IDs (false positives predicted as benign): {false_positive_prediction_ids[fold]['Benign']}")
     print("\nSHAP values across folds")
     shap_csvs = glob.glob(os.path.join(config_args.path_to_save_outputs, "Test", f"shap_kernel_summary_relative_test_{config_args.name_output_file}_fold*.csv"))
 
