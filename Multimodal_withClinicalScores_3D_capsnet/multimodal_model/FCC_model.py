@@ -23,37 +23,37 @@ class MultimodalFCNN(nn.Module):
         dropout_p=DROPOUT_P,
         img_mid_dim=32,
         prot_mid_dim=16,
-        clin_mid_dim=None,
+        clin_mid_dim=8,
     ):
         super().__init__()
 
         self.img_head = nn.Sequential(
             nn.Linear(image_emb_dim, img_mid_dim),
             # nn.LayerNorm(img_mid_dim),
-            nn.ReLU(),
+            nn.SiLU(),
             nn.Dropout(dropout_p),
         )
 
         self.prot_head = nn.Sequential(
             nn.Linear(protein_dim, prot_mid_dim),
             # nn.LayerNorm(prot_mid_dim),
-            nn.ReLU(),
+            nn.SiLU(),
             nn.Dropout(dropout_p),
         )
 
-        # self.clin_head = nn.Sequential(
-        #     nn.Linear(clin_dim, clin_mid_dim),
-        #     nn.LayerNorm(clin_mid_dim),
-        #     nn.ReLU(),
-        #     nn.Dropout(dropout_p),
-        # )
+        self.clin_head = nn.Sequential(
+            nn.Linear(clin_dim, clin_mid_dim),
+            # nn.LayerNorm(clin_mid_dim),
+            nn.SiLU(),
+            # nn.Dropout(dropout_p),
+        )
 
         fused_dim = img_mid_dim + prot_mid_dim + clin_dim # clin_mid_dim
 
         layers = [
             nn.Linear(fused_dim, hidden_dim_1),
-            # nn.LayerNorm(hidden_dim_1),
-            nn.ReLU(),
+            nn.LayerNorm(hidden_dim_1),
+            nn.SiLU(),
         ]
 
         last_dim = hidden_dim_1
@@ -64,7 +64,7 @@ class MultimodalFCNN(nn.Module):
                 nn.Dropout(dropout_p),
                 nn.Linear(last_dim, hidden_dim_2),
                 # nn.LayerNorm(hidden_dim_2),
-                nn.ReLU(),
+                nn.SiLU(),
             ]
             last_dim = hidden_dim_2
 
@@ -73,7 +73,7 @@ class MultimodalFCNN(nn.Module):
                     nn.Dropout(dropout_p),
                     nn.Linear(last_dim, hidden_dim_3),
                     # nn.LayerNorm(hidden_dim_3),
-                    nn.ReLU(),
+                    nn.SiLU(),
                 ]
                 last_dim = hidden_dim_3
 
@@ -82,7 +82,7 @@ class MultimodalFCNN(nn.Module):
                         nn.Dropout(dropout_p),
                         nn.Linear(last_dim, hidden_dim_4),
                         # nn.LayerNorm(hidden_dim_4),
-                        nn.ReLU(),
+                        nn.SiLU(),
                     ]
                     last_dim = hidden_dim_4
 
@@ -114,7 +114,7 @@ class _BaseAblationFCNN(nn.Module):
         layers = [
             nn.Linear(fused_dim, hidden_dim_1),
             # nn.LayerNorm(hidden_dim_1),
-            nn.ReLU(),
+            nn.SiLU(),
         ]
         last_dim = hidden_dim_1
 
@@ -123,7 +123,7 @@ class _BaseAblationFCNN(nn.Module):
                 nn.Dropout(dropout_p),
                 nn.Linear(last_dim, hidden_dim_2),
                 # nn.LayerNorm(hidden_dim_2),
-                nn.ReLU(),
+                nn.SiLU(),
             ]
             last_dim = hidden_dim_2
 
@@ -132,7 +132,7 @@ class _BaseAblationFCNN(nn.Module):
                     nn.Dropout(dropout_p),
                     nn.Linear(last_dim, hidden_dim_3),
                     # nn.LayerNorm(hidden_dim_3),
-                    nn.ReLU(),
+                    nn.SiLU(),
                 ]
                 last_dim = hidden_dim_3
 
@@ -141,7 +141,7 @@ class _BaseAblationFCNN(nn.Module):
                         nn.Dropout(dropout_p),
                         nn.Linear(last_dim, hidden_dim_4),
                         # nn.LayerNorm(hidden_dim_4),
-                        nn.ReLU(),
+                        nn.SiLU(),
                     ]
                     last_dim = hidden_dim_4
 
@@ -153,10 +153,10 @@ class _BaseAblationFCNN(nn.Module):
 #         super(ImageOnlyFCNN, self).__init__()
 #         self.fc = nn.Sequential(
 #             nn.Linear(image_emb_dim, hidden_dim_1),
-#             nn.ReLU(),
+#             nn.SiLU(),
 #             nn.Dropout(0.25),
 #             nn.Linear(hidden_dim_1, hidden_dim_2),
-#             nn.ReLU(),
+#             nn.SiLU(),
 #             nn.Linear(hidden_dim_2, 1)  # Binary classification
 #         )
 #     def forward(self, image_emb, protein_emb=None, clin_emb=None):
@@ -186,7 +186,7 @@ class ImageOnlyFCNN(_BaseAblationFCNN):
         self.img_head = nn.Sequential(
             nn.Linear(image_emb_dim, img_mid_dim),
             # nn.LayerNorm(img_mid_dim),
-            nn.ReLU(),
+            nn.SiLU(),
             nn.Dropout(dropout_p),
         )
 
@@ -220,7 +220,7 @@ class ProteinOnlyFCNN(_BaseAblationFCNN):
         self.prot_head = nn.Sequential(
             nn.Linear(protein_dim, prot_mid_dim),
             nn.LayerNorm(prot_mid_dim),
-            nn.ReLU(),
+            nn.SiLU(),
             nn.Dropout(dropout_p),
         )
 
@@ -273,13 +273,13 @@ class ImageProteinFCNN(nn.Module):
 
         self.img_head = nn.Sequential(
             nn.Linear(image_emb_dim, img_mid_dim),
-            nn.ReLU(),
+            nn.SiLU(),
             nn.Dropout(dropout_p),
         )
 
         self.prot_head = nn.Sequential(
             nn.Linear(protein_dim, prot_mid_dim),
-            nn.ReLU(),
+            nn.SiLU(),
             nn.Dropout(dropout_p),
         )
 
@@ -288,7 +288,7 @@ class ImageProteinFCNN(nn.Module):
 
         layers = [
             nn.Linear(fused_dim, hidden_dim_1),
-            nn.ReLU(),
+            nn.SiLU(),
         ]
         last_dim = hidden_dim_1
 
@@ -296,7 +296,7 @@ class ImageProteinFCNN(nn.Module):
             layers += [
                 nn.Dropout(dropout_p),
                 nn.Linear(last_dim, hidden_dim_2),
-                nn.ReLU(),
+                nn.SiLU(),
             ]
             last_dim = hidden_dim_2
 
@@ -304,7 +304,7 @@ class ImageProteinFCNN(nn.Module):
                 layers += [
                     nn.Dropout(dropout_p),
                     nn.Linear(last_dim, hidden_dim_3),
-                    nn.ReLU(),
+                    nn.SiLU(),
                 ]
                 last_dim = hidden_dim_3
 
@@ -312,7 +312,7 @@ class ImageProteinFCNN(nn.Module):
                     layers += [
                         nn.Dropout(dropout_p),
                         nn.Linear(last_dim, hidden_dim_4),
-                        nn.ReLU(),
+                        nn.SiLU(),
                     ]
                     last_dim = hidden_dim_4
 
@@ -341,17 +341,17 @@ class ImageProteinFCNN(nn.Module):
 
 #         layers = [
 #             nn.Linear(image_emb_dim, hidden_dim_1),
-#             nn.ReLU(),
+#             nn.SiLU(),
 #             nn.Dropout(dropout_p),
 #             nn.Linear(hidden_dim_1, hidden_dim_2),
-#             nn.ReLU(),
+#             nn.SiLU(),
 #         ]
 
 #         if hidden_dim_3 is not None:
 #             layers += [
 #                 nn.Dropout(dropout_p),
 #                 nn.Linear(hidden_dim_2, hidden_dim_3),
-#                 nn.ReLU(),
+#                 nn.SiLU(),
 #             ]
 #             last_dim = hidden_dim_3
 #             # Optional fourth hidden layer (only if 3rd exists)
@@ -359,7 +359,7 @@ class ImageProteinFCNN(nn.Module):
 #                 layers += [
 #                     nn.Dropout(dropout_p),
 #                     nn.Linear(last_dim, hidden_dim_4),
-#                     nn.ReLU(),
+#                     nn.SiLU(),
 #                 ]
 #                 last_dim = hidden_dim_4
 #         else:
@@ -387,17 +387,17 @@ class ImageProteinFCNN(nn.Module):
 
 #         layers = [
 #             nn.Linear(tabular_dim, hidden_dim_1),
-#             nn.ReLU(),
+#             nn.SiLU(),
 #             nn.Dropout(dropout_p),
 #             nn.Linear(hidden_dim_1, hidden_dim_2),
-#             nn.ReLU(),
+#             nn.SiLU(),
 #         ]
 
 #         if hidden_dim_3 is not None:
 #             layers += [
 #                 nn.Dropout(dropout_p),
 #                 nn.Linear(hidden_dim_2, hidden_dim_3),
-#                 nn.ReLU(),
+#                 nn.SiLU(),
 #             ]
 #             last_dim = hidden_dim_3
 #             # Optional fourth hidden layer (only if 3rd exists)
@@ -405,7 +405,7 @@ class ImageProteinFCNN(nn.Module):
 #                 layers += [
 #                     nn.Dropout(dropout_p),
 #                     nn.Linear(last_dim, hidden_dim_4),
-#                     nn.ReLU(),
+#                     nn.SiLU(),
 #                 ]
 #                 last_dim = hidden_dim_4
 #         else:
@@ -433,17 +433,17 @@ class ImageProteinFCNN(nn.Module):
 
 #         layers = [
 #             nn.Linear(tabular_dim, hidden_dim_1),
-#             nn.ReLU(),
+#             nn.SiLU(),
 #             nn.Dropout(dropout_p),
 #             nn.Linear(hidden_dim_1, hidden_dim_2),
-#             nn.ReLU(),
+#             nn.SiLU(),
 #         ]
 
 #         if hidden_dim_3 is not None:
 #             layers += [
 #                 nn.Dropout(dropout_p),
 #                 nn.Linear(hidden_dim_2, hidden_dim_3),
-#                 nn.ReLU(),
+#                 nn.SiLU(),
 #             ]
 #             last_dim = hidden_dim_3
 #             # Optional fourth hidden layer (only if 3rd exists)
@@ -451,7 +451,7 @@ class ImageProteinFCNN(nn.Module):
 #                 layers += [
 #                     nn.Dropout(dropout_p),
 #                     nn.Linear(last_dim, hidden_dim_4),
-#                     nn.ReLU(),
+#                     nn.SiLU(),
 #                 ]
 #                 last_dim = hidden_dim_4
 #         else:

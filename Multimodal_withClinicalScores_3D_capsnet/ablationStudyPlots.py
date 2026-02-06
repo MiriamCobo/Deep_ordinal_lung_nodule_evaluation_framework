@@ -14,6 +14,7 @@ import numpy as np
 # === Configuration ===
 name_output_files = {
     "Multimodal": "Run6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
+    "Image and protein": "ProteinImageRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
     "Image embedding": "ImageOnlyRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
     "Protein markers": "ProteinOnlyRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
     "Clinical scores": "ClinScOnlyRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
@@ -24,6 +25,7 @@ n_folds = 3
 # === Base paths for each model ===
 base_paths = {
     "Multimodal": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Multimodal_clinSc_model/Test",
+    "Image and protein": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ProteinImageModel/Test",
     "Image embedding": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ImageOnlyModel/Test",
     "Protein markers": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ProteinOnlyModel/Test",
     "Clinical scores": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ClinicalOnlyModel/Test"
@@ -32,6 +34,7 @@ base_paths = {
 # === Custom color palette (green, blue, coral) ===
 model_colors = {
     "Multimodal": "#2a9d8f",        # teal green, good contrast
+    "Image and protein": "#6A5ACD",  # blue purple
     "Image embedding": "#1f77b4",   # blue
     "Protein markers": "#e76f51",   # coral
     "Clinical scores": "#A8C686"    # khaki
@@ -39,6 +42,7 @@ model_colors = {
 
 line_styles = {
     "Multimodal": "-",
+    "Image and protein": (0, (8, 3)),
     "Image embedding": "--",
     "Protein markers": ":",
     "Clinical scores": "-."
@@ -99,6 +103,7 @@ plt.show()
 ##### metrics ablation study
 name_output_files = {
     "Multimodal": "Run6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
+    "Image and protein": "ProteinImageRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
     "Image embedding": "ImageOnlyRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
     "Protein markers": "ProteinOnlyRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
     "Clinical scores": "ClinScOnlyRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
@@ -107,6 +112,7 @@ n_folds = 3
 
 base_paths = {
     "Multimodal": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Multimodal_clinSc_model/Test",
+    "Image and protein": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ProteinImageModel/Test",
     "Image embedding": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ImageOnlyModel/Test",
     "Protein markers": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ProteinOnlyModel/Test",
     "Clinical scores": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ClinicalOnlyModel/Test"
@@ -115,6 +121,7 @@ base_paths = {
 models = list(base_paths.keys())
 model_colors = {
     "Multimodal": "#2a9d8f",
+    "Image and protein": "#6A5ACD",
     "Image embedding": "#1f77b4",
     "Protein markers": "#e76f51",
     "Clinical scores": "#A8C686"
@@ -173,6 +180,17 @@ custom_std_values = {
         "balanced_accuracy": 0.050,
         "auc": 0.063,
         # "threshold_used": 0.056
+    },
+    "Image and protein": {
+        "actual_sensitivity": 0.100,
+        "specificity": 0.095,
+        "precision": 0.115,
+        "npv": 0.040,
+        "f1_score": 0.041,
+        "accuracy": 0.040,
+        "balanced_accuracy": 0.019,
+        "auc": 0.041,
+        # "threshold_used": 0.044
     },
     "Image embedding": {
         "actual_sensitivity": 0.052,
@@ -278,7 +296,7 @@ ax.set_xticks(index + bar_width * (len(models) - 1) / 2)
 ax.set_xticklabels(metrics, fontsize=18, rotation=20)
 
 # Leyenda
-ax.legend(fontsize=16, title_fontsize=18, loc='lower left', ncol=4)
+ax.legend(fontsize=16, title_fontsize=18, loc='lower left', ncol=3)
 
 # Estética
 ax.tick_params(axis='both', which='major', labelsize=18)
@@ -290,5 +308,5 @@ plt.tight_layout()
 
 # === Guardar figura ===
 output_path = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Figures"
-plt.savefig(os.path.join(output_path, "youdenj_barplot.png"), bbox_inches="tight", dpi=300)
+plt.savefig(os.path.join(output_path, "youdenj_barplot_allAblations.png"), bbox_inches="tight", dpi=300)
 plt.show()

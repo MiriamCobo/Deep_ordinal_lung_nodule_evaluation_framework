@@ -53,7 +53,7 @@ if __name__ == "__main__":
     from types import SimpleNamespace
 
     parser = argparse.ArgumentParser(description="proteinOnly")
-    parser.add_argument('--config', type=str, default="config_proteinOnly.json", help="Path to JSON config file")
+    parser.add_argument('--config', type=str, default="config_proteinImage.json", help="Path to JSON config file")
     args = parser.parse_args()
     if os.path.exists(args.config):
         with open(args.config, 'r') as f:
