@@ -243,7 +243,7 @@ if __name__ == "__main__":
         clinical_emb_dim = next(iter(train_loader))[2].shape[1]
         print(f"Image embedding dimension: {image_emb_dim}, Protein embedding dimension: {protein_emb_dim}, Clinical embedding dimension: {clinical_emb_dim}")
 
-        model = ProteinOnlyFCNN(image_emb_dim, protein_emb_dim, clinical_emb_dim).to(device)
+        model = ProteinOnlyFCNN(protein_dim=protein_emb_dim).to(device)
         optimizer = optim.AdamW(model.parameters(), lr=1e-2, weight_decay=1e-3)
         # scheduler = optim.lr_scheduler.ReduceLROnPlateau(
         #     optimizer, mode="max", factor=0.5, patience=5, min_lr=1e-6

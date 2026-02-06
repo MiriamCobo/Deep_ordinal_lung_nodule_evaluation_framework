@@ -4,8 +4,8 @@ import torch
 # --------------------
 # Shared hyperparams
 # --------------------
-HIDDEN_DIM_1 = 16
-HIDDEN_DIM_2 = None
+HIDDEN_DIM_1 = 32
+HIDDEN_DIM_2 = 16
 HIDDEN_DIM_3 = None
 HIDDEN_DIM_4 = None
 DROPOUT_P = 0.25
@@ -148,53 +148,53 @@ class _BaseAblationFCNN(nn.Module):
         layers += [nn.Linear(last_dim, 1)]
         self.fc = nn.Sequential(*layers)
 
-class ImageOnlyFCNN(nn.Module):
-    def __init__(self, image_emb_dim, protein_emb, clin_emb, hidden_dim_1=32, hidden_dim_2=16):
-        super(ImageOnlyFCNN, self).__init__()
-        self.fc = nn.Sequential(
-            nn.Linear(image_emb_dim, hidden_dim_1),
-            nn.ReLU(),
-            nn.Dropout(0.25),
-            nn.Linear(hidden_dim_1, hidden_dim_2),
-            nn.ReLU(),
-            nn.Linear(hidden_dim_2, 1)  # Binary classification
-        )
-    def forward(self, image_emb, protein_emb=None, clin_emb=None):
-        return self.fc(image_emb).squeeze(dim=-1)  # Output shape: [batch]
-
-# class ImageOnlyFCNN(_BaseAblationFCNN):
-#     def __init__(
-#         self,
-#         image_emb_dim,
-#         hidden_dim_1=HIDDEN_DIM_1,
-#         hidden_dim_2=HIDDEN_DIM_2,
-#         hidden_dim_3=HIDDEN_DIM_3,
-#         hidden_dim_4=HIDDEN_DIM_4,
-#         dropout_p=DROPOUT_P,
-#         img_mid_dim=64,
-#     ):
-#         # Build fc first, but do NOT init yet (we want to init after head exists too)
-#         super().__init__(
-#             fused_dim=img_mid_dim,
-#             hidden_dim_1=hidden_dim_1,
-#             hidden_dim_2=hidden_dim_2,
-#             hidden_dim_3=hidden_dim_3,
-#             hidden_dim_4=hidden_dim_4,
-#             dropout_p=dropout_p
-#         )
-
-#         self.img_head = nn.Sequential(
-#             nn.Linear(image_emb_dim, img_mid_dim),
-#             # nn.LayerNorm(img_mid_dim),
+# class ImageOnlyFCNN(nn.Module):
+#     def __init__(self, image_emb_dim, protein_emb, clin_emb, hidden_dim_1=32, hidden_dim_2=16):
+#         super(ImageOnlyFCNN, self).__init__()
+#         self.fc = nn.Sequential(
+#             nn.Linear(image_emb_dim, hidden_dim_1),
 #             nn.ReLU(),
-#             nn.Dropout(dropout_p),
+#             nn.Dropout(0.25),
+#             nn.Linear(hidden_dim_1, hidden_dim_2),
+#             nn.ReLU(),
+#             nn.Linear(hidden_dim_2, 1)  # Binary classification
 #         )
-
 #     def forward(self, image_emb, protein_emb=None, clin_emb=None):
-#         if image_emb is None:
-#             raise ValueError("image_emb cannot be None for ImageOnlyFCNN")
-#         img_feat = self.img_head(image_emb)
-#         return self.fc(img_feat).squeeze(dim=-1)
+#         return self.fc(image_emb).squeeze(dim=-1)  # Output shape: [batch]
+
+class ImageOnlyFCNN(_BaseAblationFCNN):
+    def __init__(
+        self,
+        image_emb_dim,
+        hidden_dim_1=HIDDEN_DIM_1,
+        hidden_dim_2=HIDDEN_DIM_2,
+        hidden_dim_3=HIDDEN_DIM_3,
+        hidden_dim_4=HIDDEN_DIM_4,
+        dropout_p=DROPOUT_P,
+        img_mid_dim=32,
+    ):
+        # Build fc first, but do NOT init yet (we want to init after head exists too)
+        super().__init__(
+            fused_dim=img_mid_dim,
+            hidden_dim_1=hidden_dim_1,
+            hidden_dim_2=hidden_dim_2,
+            hidden_dim_3=hidden_dim_3,
+            hidden_dim_4=hidden_dim_4,
+            dropout_p=dropout_p
+        )
+
+        self.img_head = nn.Sequential(
+            nn.Linear(image_emb_dim, img_mid_dim),
+            # nn.LayerNorm(img_mid_dim),
+            nn.ReLU(),
+            nn.Dropout(dropout_p),
+        )
+
+    def forward(self, image_emb, protein_emb=None, clin_emb=None):
+        if image_emb is None:
+            raise ValueError("image_emb cannot be None for ImageOnlyFCNN")
+        img_feat = self.img_head(image_emb)
+        return self.fc(img_feat).squeeze(dim=-1)
 
 
 class ProteinOnlyFCNN(_BaseAblationFCNN):
@@ -255,6 +255,76 @@ class ClinicalOnlyFCNN(_BaseAblationFCNN):
             raise ValueError("clin_emb cannot be None for ClinicalOnlyFCNN")
         return self.fc(clin_emb).squeeze(dim=-1)
 
+class ImageProteinFCNN(nn.Module):
+    def __init__(
+        self,
+        image_emb_dim,
+        protein_dim,
+        clin_dim=None,          # kept only for API compatibility (ignored)
+        hidden_dim_1=HIDDEN_DIM_1,
+        hidden_dim_2=HIDDEN_DIM_2,
+        hidden_dim_3=HIDDEN_DIM_3,
+        hidden_dim_4=HIDDEN_DIM_4,
+        dropout_p=DROPOUT_P,
+        img_mid_dim=32,
+        prot_mid_dim=16,
+    ):
+        super().__init__()
+
+        self.img_head = nn.Sequential(
+            nn.Linear(image_emb_dim, img_mid_dim),
+            nn.ReLU(),
+            nn.Dropout(dropout_p),
+        )
+
+        self.prot_head = nn.Sequential(
+            nn.Linear(protein_dim, prot_mid_dim),
+            nn.ReLU(),
+            nn.Dropout(dropout_p),
+        )
+
+        # No clinical branch
+        fused_dim = img_mid_dim + prot_mid_dim
+
+        layers = [
+            nn.Linear(fused_dim, hidden_dim_1),
+            nn.ReLU(),
+        ]
+        last_dim = hidden_dim_1
+
+        if hidden_dim_2 is not None:
+            layers += [
+                nn.Dropout(dropout_p),
+                nn.Linear(last_dim, hidden_dim_2),
+                nn.ReLU(),
+            ]
+            last_dim = hidden_dim_2
+
+            if hidden_dim_3 is not None:
+                layers += [
+                    nn.Dropout(dropout_p),
+                    nn.Linear(last_dim, hidden_dim_3),
+                    nn.ReLU(),
+                ]
+                last_dim = hidden_dim_3
+
+                if hidden_dim_4 is not None:
+                    layers += [
+                        nn.Dropout(dropout_p),
+                        nn.Linear(last_dim, hidden_dim_4),
+                        nn.ReLU(),
+                    ]
+                    last_dim = hidden_dim_4
+
+        layers += [nn.Linear(last_dim, 1)]
+        self.fc = nn.Sequential(*layers)
+
+    def forward(self, image_emb, protein_emb, clin_emb=None):
+        img_feat = self.img_head(image_emb)
+        prot_feat = self.prot_head(protein_emb)
+
+        x = torch.cat((img_feat, prot_feat), dim=1)
+        return self.fc(x).squeeze(dim=-1)
 
 # class ImageOnlyFCNN(nn.Module):
 #     def __init__(
