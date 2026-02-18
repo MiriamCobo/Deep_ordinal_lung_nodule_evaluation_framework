@@ -12,14 +12,15 @@ from matplotlib.colors import to_rgb, to_hex
 import numpy as np
 
 # === Configuration ===
+name_multimodal="RunDef17feb26_2layersMidConcat_SiLU_NoMidClinDim16ProtMidDim32ImgMidDim_FCC32LN_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_min10valAUC_pat20_seed4.txt"
 name_output_files = {
-    "Multimodal": "Run6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
-    "Image and protein": "ProteinImageRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
-    "Image embedding": "ImageOnlyRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
-    "Protein markers": "ProteinOnlyRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
-    "Clinical scores": "ClinScOnlyRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
+    "Multimodal": name_multimodal,
+    "Image and protein": "ProteinImage"+name_multimodal,
+    "Image embedding": "ImageOnly"+name_multimodal,
+    "Protein markers": "ProteinOnly"+name_multimodal,
+    "Clinical scores": "ClinScOnly"+name_multimodal,
 }
-path_to_save_figs = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/FCC_arch/FiguresChapter"
+path_to_save_figs = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Figures"
 n_folds = 3
 
 # === Base paths for each model ===
@@ -50,7 +51,6 @@ line_styles = {
 
 # === Plot settings ===
 sns.set(style="ticks", context="paper", font_scale=1.2)
-plt.figure(figsize=(10, 7))
 n_folds = 3
 fig, axes = plt.subplots(1, n_folds, figsize=(18, 6))  # 1 row, 3 columns
 
@@ -95,28 +95,14 @@ for fold in range(n_folds):
     ax.grid(False)
     ax.legend(fontsize=14, loc="lower right")
 
+
 plt.tight_layout()
-fig_path = os.path.join(path_to_save_figs, "roc_curves_by_fold.png")
-plt.savefig(fig_path, dpi=300, bbox_inches="tight")
+fig_path = os.path.join(path_to_save_figs, "roc_curves_by_fold_AllAblations_clinSc.png")
+fig.savefig(fig_path, dpi=300, bbox_inches="tight")
 plt.show()
 
 ##### metrics ablation study
-name_output_files = {
-    "Multimodal": "Run6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
-    "Image and protein": "ProteinImageRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
-    "Image embedding": "ImageOnlyRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
-    "Protein markers": "ProteinOnlyRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
-    "Clinical scores": "ClinScOnlyRun6feb26_2layersMidConcatv2NoMidClinDim16ProtMidDim32ImgMidDim_FCC32_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt",
-}
 n_folds = 3
-
-base_paths = {
-    "Multimodal": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Multimodal_clinSc_model/Test",
-    "Image and protein": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ProteinImageModel/Test",
-    "Image embedding": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ImageOnlyModel/Test",
-    "Protein markers": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ProteinOnlyModel/Test",
-    "Clinical scores": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ClinicalOnlyModel/Test"
-}
 
 models = list(base_paths.keys())
 model_colors = {
@@ -153,8 +139,11 @@ for model_name, base_path in base_paths.items():
         tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
         specificity = tn / (tn + fp) if (tn + fp) > 0 else 0
         npv = tn / (tn + fn) if (tn + fn) > 0 else 0
-
-        metrics_data['AUC'][model_name].append(roc_auc_score(y_true, y_scores))
+        try:
+            auc_val = roc_auc_score(y_true, y_scores)
+        except ValueError:
+            auc_val = float("nan")
+        metrics_data['AUC'][model_name].append(auc_val)
         metrics_data['Accuracy'][model_name].append(accuracy_score(y_true, y_pred))
         metrics_data['B. Accuracy'][model_name].append(balanced_accuracy_score(y_true, y_pred))
         metrics_data['Precision'][model_name].append(precision_score(y_true, y_pred))
@@ -166,66 +155,80 @@ for model_name, base_path in base_paths.items():
         # metrics_data['Threshold at YI'][model_name].append(selected_threshold)
 
 # === mean_df and std_df ===
-mean_df = pd.DataFrame({metric: {model: np.mean(values[model]) for model in models} for metric, values in metrics_data.items()})
-# std_df = pd.DataFrame({metric: {model: np.std(values[model]) for model in models} for metric, values in metrics_data.items()})
-
-custom_std_values = {
-    "Multimodal": {
-        "actual_sensitivity": 0.137,
-        "specificity": 0.049,
-        "precision": 0.038,
-        "npv": 0.063,
-        "f1_score": 0.048,
-        "accuracy": 0.025,
-        "balanced_accuracy": 0.050,
-        "auc": 0.063,
-        # "threshold_used": 0.056
-    },
-    "Image and protein": {
-        "actual_sensitivity": 0.100,
-        "specificity": 0.095,
-        "precision": 0.115,
-        "npv": 0.040,
-        "f1_score": 0.041,
-        "accuracy": 0.040,
-        "balanced_accuracy": 0.019,
-        "auc": 0.041,
-        # "threshold_used": 0.044
-    },
-    "Image embedding": {
-        "actual_sensitivity": 0.052,
-        "specificity": 0.319,
-        "precision": 0.243,
-        "npv": 0.025,
-        "f1_score": 0.162,
-        "accuracy": 0.204,
-        "balanced_accuracy": 0.143,
-        "auc": 0.148,
-        # "threshold_used": 0.158
-    },
-    "Protein markers": {
-        "actual_sensitivity": 0.157,
-        "specificity": 0.151,
-        "precision": 0.130,
-        "npv": 0.082,
-        "f1_score": 0.111,
-        "accuracy": 0.103,
-        "balanced_accuracy": 0.087,
-        "auc": 0.103,
-        # "threshold_used": 0.231
-    },
-    "Clinical scores": {
-        "actual_sensitivity": 0.328,
-        "specificity": 0.051,
-        "precision": 0.105,
-        "npv": 0.118,
-        "f1_score": 0.192,
-        "accuracy": 0.071,
-        "balanced_accuracy": 0.139,
-        "auc": 0.223,
-        # "threshold_used": 0.004
+mean_df = pd.DataFrame({
+    metric: {
+        model: pd.Series(values[model], dtype="float").mean()
+        for model in models
     }
-}
+    for metric, values in metrics_data.items()
+})
+
+std_df = pd.DataFrame({
+    metric: {
+        model: pd.Series(values[model], dtype="float").std()   # ddof=1, skipna=True (matches Script 1)
+        for model in models
+    }
+    for metric, values in metrics_data.items()
+})
+
+
+# custom_std_values = {
+#     "Multimodal": {
+#         "actual_sensitivity": 0.137,
+#         "specificity": 0.049,
+#         "precision": 0.038,
+#         "npv": 0.063,
+#         "f1_score": 0.048,
+#         "accuracy": 0.025,
+#         "balanced_accuracy": 0.050,
+#         "auc": 0.063,
+#         # "threshold_used": 0.056
+#     },
+#     "Image and protein": {
+#         "actual_sensitivity": 0.100,
+#         "specificity": 0.095,
+#         "precision": 0.115,
+#         "npv": 0.040,
+#         "f1_score": 0.041,
+#         "accuracy": 0.040,
+#         "balanced_accuracy": 0.019,
+#         "auc": 0.041,
+#         # "threshold_used": 0.044
+#     },
+#     "Image embedding": {
+#         "actual_sensitivity": 0.052,
+#         "specificity": 0.319,
+#         "precision": 0.243,
+#         "npv": 0.025,
+#         "f1_score": 0.162,
+#         "accuracy": 0.204,
+#         "balanced_accuracy": 0.143,
+#         "auc": 0.148,
+#         # "threshold_used": 0.158
+#     },
+#     "Protein markers": {
+#         "actual_sensitivity": 0.157,
+#         "specificity": 0.151,
+#         "precision": 0.130,
+#         "npv": 0.082,
+#         "f1_score": 0.111,
+#         "accuracy": 0.103,
+#         "balanced_accuracy": 0.087,
+#         "auc": 0.103,
+#         # "threshold_used": 0.231
+#     },
+#     "Clinical scores": {
+#         "actual_sensitivity": 0.328,
+#         "specificity": 0.051,
+#         "precision": 0.105,
+#         "npv": 0.118,
+#         "f1_score": 0.192,
+#         "accuracy": 0.071,
+#         "balanced_accuracy": 0.139,
+#         "auc": 0.223,
+#         # "threshold_used": 0.004
+#     }
+# }
 metric_names = {
     'Recall': 'actual_sensitivity',
     'Specificity': 'specificity',
@@ -238,19 +241,19 @@ metric_names = {
     # 'Threshold at YI': 'threshold_used'
     # 'YI': 'yi'
 }
-reverse_metric_names = {v: k for k, v in metric_names.items()}
+# reverse_metric_names = {v: k for k, v in metric_names.items()}
 
-# === Rename metrics in custom_std_values to match mean_df's column names ===
-corrected_std = {
-    model: {
-        reverse_metric_names[metric]: value
-        for metric, value in metrics.items()
-        if metric in reverse_metric_names
-    }
-    for model, metrics in custom_std_values.items()
-}
-std_df = pd.DataFrame(corrected_std).T
-std_df = std_df.reindex(index=mean_df.index, columns=mean_df.columns)
+# # === Rename metrics in custom_std_values to match mean_df's column names ===
+# corrected_std = {
+#     model: {
+#         reverse_metric_names[metric]: value
+#         for metric, value in metrics.items()
+#         if metric in reverse_metric_names
+#     }
+#     for model, metrics in custom_std_values.items()
+# }
+# std_df = pd.DataFrame(corrected_std).T
+# std_df = std_df.reindex(index=mean_df.index, columns=mean_df.columns)
 # Print formatted results
 for model in mean_df.index:
     print(f"\n{model}: All metrics at Youden's index:")

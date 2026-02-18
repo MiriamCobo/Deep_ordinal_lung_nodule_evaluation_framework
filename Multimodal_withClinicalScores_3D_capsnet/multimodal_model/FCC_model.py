@@ -165,6 +165,7 @@ class _BaseAblationFCNN(nn.Module):
 class ImageOnlyFCNN(_BaseAblationFCNN):
     def __init__(
         self,
+        image_emb_dim,
         hidden_dim_1=HIDDEN_DIM_1,
         hidden_dim_2=HIDDEN_DIM_2,
         hidden_dim_3=HIDDEN_DIM_3,
@@ -199,6 +200,7 @@ class ImageOnlyFCNN(_BaseAblationFCNN):
 class ProteinOnlyFCNN(_BaseAblationFCNN):
     def __init__(
         self,
+        protein_dim,
         hidden_dim_1=HIDDEN_DIM_1,
         hidden_dim_2=HIDDEN_DIM_2,
         hidden_dim_3=HIDDEN_DIM_3,
@@ -232,27 +234,20 @@ class ProteinOnlyFCNN(_BaseAblationFCNN):
 class ClinicalOnlyFCNN(_BaseAblationFCNN):
     def __init__(
         self,
+        clin_dim,
         hidden_dim_1=HIDDEN_DIM_1,
         hidden_dim_2=HIDDEN_DIM_2,
         hidden_dim_3=HIDDEN_DIM_3,
         hidden_dim_4=HIDDEN_DIM_4,
-        dropout_p=DROPOUT_P,
-        clin_mid_dim=8
+        dropout_p=DROPOUT_P
     ):
         super().__init__(
-            fused_dim=clin_mid_dim,
+            fused_dim=clin_dim,
             hidden_dim_1=hidden_dim_1,
             hidden_dim_2=hidden_dim_2,
             hidden_dim_3=hidden_dim_3,
             hidden_dim_4=hidden_dim_4,
             dropout_p=dropout_p
-        )
-
-        self.clin_head = nn.Sequential( # REVISAR ESTO
-            nn.Linear(protein_dim, prot_mid_dim),
-            # nn.LayerNorm(prot_mid_dim),
-            nn.SiLU(),
-            nn.Dropout(dropout_p),
         )
 
     def forward(self, image_emb=None, protein_emb=None, clin_emb=None):

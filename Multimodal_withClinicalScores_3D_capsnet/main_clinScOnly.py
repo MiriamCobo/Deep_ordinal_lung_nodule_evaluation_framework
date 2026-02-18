@@ -256,7 +256,7 @@ if __name__ == "__main__":
         history = {'epoch': [], 'train_loss': [], 'train_acc':[], 'train_auc': [], 'val_acc': [], 'val_auc': []}
         best_auc = 0.0
         patience = 20
-        min_epochs_train = 0
+        min_epochs_train = 10
         patience_counter = 0
 
         for epoch in range(1, config_args.epochs):
