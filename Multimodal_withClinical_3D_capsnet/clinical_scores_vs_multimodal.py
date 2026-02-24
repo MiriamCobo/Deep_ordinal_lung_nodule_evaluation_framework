@@ -239,7 +239,7 @@ for fold in range(n_folds):
     fig.text(x_pos[fold], y_pos, titles[fold], fontsize=16, fontweight='bold', ha='left', va='bottom')
 
 plt.tight_layout()
-plt.savefig(os.path.join(path_to_save_figs, "roc_curves_ClinicalScores.png"), dpi=300, bbox_inches="tight")
+plt.savefig(os.path.join(path_to_save_figs, "roc_curves_ClinicalScoresMultimodalClinVar.png"), dpi=300, bbox_inches="tight")
 plt.close()
 
 # Bar plot of metrics
@@ -281,7 +281,7 @@ plt.xlim([min(index) - bar_width, max(index + bar_width * len(models))])
 plt.ylim([0, 1.05])
 plt.subplots_adjust(left=0.05, right=0.95, top=0.95, bottom=0.25)
 plt.tight_layout()
-plt.savefig(os.path.join(path_to_save_figs, "youdenj_barplot_ClinicalScores.png"), bbox_inches="tight", dpi=300)
+plt.savefig(os.path.join(path_to_save_figs, "youdenj_barplot_ClinicalScoresMultimodalClinVar.png"), bbox_inches="tight", dpi=300)
 plt.close()
 
 missing_df = pd.DataFrame(missing_counts)

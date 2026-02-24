@@ -152,6 +152,7 @@ if __name__ == "__main__":
     all_metrics_09_sensitivity = []
     all_metrics_098_sensitivity = []
     false_positive_predictions = {}
+    false_positive_prediction_ids = {}
 
     for fold in range(n_folds):
         print(f"\n=== Fold {fold} ===")
@@ -241,6 +242,8 @@ if __name__ == "__main__":
         print(f"Image embedding dimension: {image_emb_dim}, Protein embedding dimension: {protein_emb_dim}, Clinical embedding dimension: {clinical_emb_dim}")
 
         model = MultimodalFCNN(image_emb_dim, protein_emb_dim, clinical_emb_dim).to(device)
+        print("Model architecture:")
+        print(model)
         optimizer = optim.AdamW(model.parameters(), lr=1e-2, weight_decay=1e-3)
         # scheduler = optim.lr_scheduler.ReduceLROnPlateau(
         #     optimizer, mode="max", factor=0.5, patience=5, min_lr=1e-6
@@ -253,7 +256,7 @@ if __name__ == "__main__":
         history = {'epoch': [], 'train_loss': [], 'train_acc':[], 'train_auc': [], 'val_acc': [], 'val_auc': []}
         best_auc = 0.0
         patience = 20
-        min_epochs_train = 0
+        min_epochs_train = 10
         patience_counter = 0
 
         for epoch in range(1, config_args.epochs):
@@ -433,6 +436,10 @@ if __name__ == "__main__":
         count_pos = (df_fp_preds["pred"] >= metrics_youden["threshold_used"]).sum()
         count_neg = (df_fp_preds["pred"] < metrics_youden["threshold_used"]).sum()
         false_positive_predictions[fold] = {"LC": int(count_pos), "Benign": int(count_neg)}
+        false_positive_prediction_ids[fold] = {
+            "LC": df_fp_preds.loc[df_fp_preds["pred"] >= metrics_youden["threshold_used"], "ID_proteinData"].tolist(),
+            "Benign": df_fp_preds.loc[df_fp_preds["pred"] < metrics_youden["threshold_used"], "ID_proteinData"].tolist(),
+        }
         sys.stdout.flush()
 
         print("Shap values for fold", fold)
@@ -595,7 +602,7 @@ if __name__ == "__main__":
     print("\nFalse Positive predictions by fold:")
     for fold, counts in false_positive_predictions.items():
         print(f"Fold {fold}: {counts['LC']} lung cancer, {counts['Benign']} benign nodules")
-
+        print(f"  IDs (false positives predicted as benign): {false_positive_prediction_ids[fold]['Benign']}")
     print("\nSHAP values across folds")
     shap_csvs = glob.glob(os.path.join(config_args.path_to_save_outputs, "Test", f"shap_kernel_summary_relative_test_{config_args.name_output_file}_fold*.csv"))
 

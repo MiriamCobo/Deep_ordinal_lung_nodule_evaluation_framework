@@ -12,33 +12,45 @@ from matplotlib.colors import to_rgb, to_hex
 import numpy as np
 
 # === Configuration ===
-name_output_file = "Run24june25_FCC64_025dropout_16_val_pat20_seed4.txt"
-path_to_save_figs = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/FCC_arch/FiguresChapter"
+name_multimodal="RunDef17feb26_2layersMidConcat_SiLU_NoMidClinDim16ProtMidDim32ImgMidDim_FCC32LN_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_min10valAUC_pat20_seed4.txt"
+name_output_files = {
+    "Multimodal": name_multimodal,
+    "Image and protein": "ProteinImage"+name_multimodal,
+    "Image embedding": "ImageOnly"+name_multimodal,
+    "Protein markers": "ProteinOnly"+name_multimodal,
+    "Clinical scores": "ClinScOnly"+name_multimodal,
+}
+path_to_save_figs = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Figures"
 n_folds = 3
 
 # === Base paths for each model ===
 base_paths = {
-    "Multimodal": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/FCC_arch/Test",
-    "Image embedding": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/FCC_arch/ImageOnlyModel/Test",
-    "Protein markers": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/FCC_arch/ProteinOnlyModel/Test",
+    "Multimodal": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Multimodal_clinSc_model/Test",
+    "Image and protein": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ProteinImageModel/Test",
+    "Image embedding": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ImageOnlyModel/Test",
+    "Protein markers": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ProteinOnlyModel/Test",
+    "Clinical scores": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ClinicalOnlyModel/Test"
 }
 
 # === Custom color palette (green, blue, coral) ===
 model_colors = {
     "Multimodal": "#2a9d8f",        # teal green, good contrast
+    "Image and protein": "#6A5ACD",  # blue purple
     "Image embedding": "#1f77b4",   # blue
     "Protein markers": "#e76f51",   # coral
+    "Clinical scores": "#A8C686"    # khaki
 }
 
 line_styles = {
     "Multimodal": "-",
+    "Image and protein": (0, (8, 3)),
     "Image embedding": "--",
-    "Protein markers": ":"
+    "Protein markers": ":",
+    "Clinical scores": "-."
 }
 
 # === Plot settings ===
 sns.set(style="ticks", context="paper", font_scale=1.2)
-plt.figure(figsize=(10, 7))
 n_folds = 3
 fig, axes = plt.subplots(1, n_folds, figsize=(18, 6))  # 1 row, 3 columns
 
@@ -49,6 +61,7 @@ y_pos = 0.99  # top of the figure
 for fold in range(n_folds):
     ax = axes[fold]
     for model_name, base_path in base_paths.items():
+        name_output_file = name_output_files[model_name]
         file_path = os.path.join(base_path, f"test_predictions_{name_output_file}_fold{fold}.csv")
         if not os.path.exists(file_path):
             print(f"[WARNING] File not found: {file_path}")
@@ -82,26 +95,22 @@ for fold in range(n_folds):
     ax.grid(False)
     ax.legend(fontsize=14, loc="lower right")
 
+
 plt.tight_layout()
-fig_path = os.path.join(path_to_save_figs, "roc_curves_by_fold.png")
-plt.savefig(fig_path, dpi=300, bbox_inches="tight")
+fig_path = os.path.join(path_to_save_figs, "roc_curves_by_fold_AllAblations_clinVar.png")
+fig.savefig(fig_path, dpi=300, bbox_inches="tight")
 plt.show()
 
 ##### metrics ablation study
-name_output_file = "Run24june25_FCC64_025dropout_16_val_pat20_seed4.txt"
 n_folds = 3
-
-base_paths = {
-    "Multimodal": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/FCC_arch/Test",
-    "Image embedding": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/FCC_arch/ImageOnlyModel/Test",
-    "Protein markers": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/FCC_arch/ProteinOnlyModel/Test",
-}
 
 models = list(base_paths.keys())
 model_colors = {
     "Multimodal": "#2a9d8f",
+    "Image and protein": "#6A5ACD",
     "Image embedding": "#1f77b4",
-    "Protein markers": "#e76f51"
+    "Protein markers": "#e76f51",
+    "Clinical scores": "#A8C686"
 }
 
 # === Inicializar estructura de métricas ===
@@ -110,6 +119,7 @@ metrics_data = {metric: {model: [] for model in models} for metric in all_metric
 
 # === Calcular métricas por modelo y fold ===
 for model_name, base_path in base_paths.items():
+    name_output_file = name_output_files[model_name]
     for fold in range(n_folds):
         file_path = os.path.join(base_path, f"test_predictions_{name_output_file}_fold{fold}.csv")
         if not os.path.exists(file_path):
@@ -129,8 +139,11 @@ for model_name, base_path in base_paths.items():
         tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
         specificity = tn / (tn + fp) if (tn + fp) > 0 else 0
         npv = tn / (tn + fn) if (tn + fn) > 0 else 0
-
-        metrics_data['AUC'][model_name].append(roc_auc_score(y_true, y_scores))
+        try:
+            auc_val = roc_auc_score(y_true, y_scores)
+        except ValueError:
+            auc_val = float("nan")
+        metrics_data['AUC'][model_name].append(auc_val)
         metrics_data['Accuracy'][model_name].append(accuracy_score(y_true, y_pred))
         metrics_data['B. Accuracy'][model_name].append(balanced_accuracy_score(y_true, y_pred))
         metrics_data['Precision'][model_name].append(precision_score(y_true, y_pred))
@@ -142,44 +155,22 @@ for model_name, base_path in base_paths.items():
         # metrics_data['Threshold at YI'][model_name].append(selected_threshold)
 
 # === mean_df and std_df ===
-mean_df = pd.DataFrame({metric: {model: np.mean(values[model]) for model in models} for metric, values in metrics_data.items()})
-# std_df = pd.DataFrame({metric: {model: np.std(values[model]) for model in models} for metric, values in metrics_data.items()})
-
-custom_std_values = {
-    "Multimodal": {
-        "actual_sensitivity": 0.091,
-        "specificity": 0.117,
-        "precision": 0.129,
-        "npv": 0.044,
-        "f1_score": 0.053,
-        "accuracy": 0.060,
-        "balanced_accuracy": 0.036,
-        "auc": 0.053,
-        # "threshold_used": 0.011
-    },
-    "Image embedding": {
-        "actual_sensitivity": 0.091,
-        "specificity": 0.130,
-        "precision": 0.141,
-        "npv": 0.044,
-        "f1_score": 0.058,
-        "accuracy": 0.065,
-        "balanced_accuracy": 0.032,
-        "auc": 0.060,
-        # "threshold_used": 0.032
-    },
-    "Protein markers": {
-        "actual_sensitivity": 0.122,
-        "specificity": 0.175,
-        "precision": 0.172,
-        "npv": 0.042,
-        "f1_score": 0.115,
-        "accuracy": 0.105,
-        "balanced_accuracy": 0.080,
-        "auc": 0.084,
-        # "threshold_used": 0.003
+mean_df = pd.DataFrame({
+    metric: {
+        model: pd.Series(values[model], dtype="float").mean()
+        for model in models
     }
-}
+    for metric, values in metrics_data.items()
+})
+
+std_df = pd.DataFrame({
+    metric: {
+        model: pd.Series(values[model], dtype="float").std()   # ddof=1, skipna=True (matches Script 1)
+        for model in models
+    }
+    for metric, values in metrics_data.items()
+})
+
 metric_names = {
     'Recall': 'actual_sensitivity',
     'Specificity': 'specificity',
@@ -192,19 +183,7 @@ metric_names = {
     # 'Threshold at YI': 'threshold_used'
     # 'YI': 'yi'
 }
-reverse_metric_names = {v: k for k, v in metric_names.items()}
 
-# === Rename metrics in custom_std_values to match mean_df's column names ===
-corrected_std = {
-    model: {
-        reverse_metric_names[metric]: value
-        for metric, value in metrics.items()
-        if metric in reverse_metric_names
-    }
-    for model, metrics in custom_std_values.items()
-}
-std_df = pd.DataFrame(corrected_std).T
-std_df = std_df.reindex(index=mean_df.index, columns=mean_df.columns)
 # Print formatted results
 for model in mean_df.index:
     print(f"\n{model}: All metrics at Youden's index:")
@@ -231,7 +210,18 @@ colors = [model_colors[model] for model in models]
 for i, model in enumerate(models):
     bars = ax.bar(index + i * bar_width, mean_df[model], bar_width, label=model, color=colors[i])
     dark_color = darken_color(colors[i], 0.34)
-    ax.errorbar(index + i * bar_width, mean_df[model], yerr=std_df[model], fmt='none',
+    # ax.errorbar(index + i * bar_width, mean_df[model], yerr=std_df[model], fmt='none',
+    #             ecolor=dark_color, capsize=5, capthick=2)
+    x = index + i * bar_width
+    y = mean_df[model].values
+    s = std_df[model].values
+
+    # Crop error bars to stay within [0, 1]
+    upper = np.minimum(s, np.clip(1.0 - y, 0, None))
+    lower = np.minimum(s, np.clip(y - 0.0, 0, None))
+    yerr = np.vstack([lower, upper])  # shape (2, N)
+
+    ax.errorbar(x, y, yerr=yerr, fmt='none',
                 ecolor=dark_color, capsize=5, capthick=2)
 
 # Etiquetas del eje X
@@ -250,6 +240,6 @@ plt.subplots_adjust(left=0.05, right=0.95, top=0.95, bottom=0.25)
 plt.tight_layout()
 
 # === Guardar figura ===
-output_path = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/FCC_arch/FiguresChapter"
-plt.savefig(os.path.join(output_path, "youdenj_barplot.png"), bbox_inches="tight", dpi=300)
+output_path = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Figures"
+plt.savefig(os.path.join(output_path, "youdenj_barplot_allAblationsClinVar.png"), bbox_inches="tight", dpi=300)
 plt.show()
