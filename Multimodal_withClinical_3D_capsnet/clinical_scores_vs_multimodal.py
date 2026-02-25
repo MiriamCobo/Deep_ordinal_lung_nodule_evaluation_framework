@@ -124,9 +124,9 @@ def evaluate_score_against_labels(y_true, y_scores, sensitivity_points=[0.8, 0.9
 
 
 # Load multimodal predictions for each fold
-name_output_file = "Run21jan26_2layersMidConcatv1_Heinit_FCC64_025dropout_16_withBatchNorm_AdamW_LR1_e-2_WeightDecay1e-3_valAUC_pat20_seed4.txt"
-base_path = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/FCC_arch_2layers_clin_var/MultimodalModel/Test"
-path_to_save_figs = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/FCC_2layersMidDim_clin_var/Figures"
+name_output_file = "Run24feb26_2layersMidConcat_SiLU_8_16MidClinDim16ProtMidDim32ImgMidDim_FCC32LN_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_min10valAUC_pat20_seed4.txt"
+base_path = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinVar/Multimodal_clinVar_model/Test"
+path_to_save_figs = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinVar/Figures"
 scores_xlsx = "/gpfs/projects/computacion/cobom/data/ZZ_miriam/ProtoCapsExtension/Multimodal_3D_capsnet/clinical_scores/Scores LungAmbition_2julio25_corregido.xlsx"
 n_folds = 3
 
@@ -275,7 +275,7 @@ for i, model in enumerate(models):
 
 ax.set_xticks(index + bar_width * (len(models) - 1) / 2)
 ax.set_xticklabels(metrics, fontsize=18, rotation=20)
-ax.legend(fontsize=16, loc="upper right", frameon=False, ncol=4)
+ax.legend(fontsize=16, loc='lower left', ncol=4)
 ax.tick_params(axis='both', which='major', labelsize=18)
 plt.xlim([min(index) - bar_width, max(index + bar_width * len(models))])
 plt.ylim([0, 1.05])

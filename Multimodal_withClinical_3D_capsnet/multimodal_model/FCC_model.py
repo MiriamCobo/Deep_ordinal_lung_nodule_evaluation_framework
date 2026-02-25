@@ -4,8 +4,8 @@ import torch
 # --------------------
 # Shared hyperparams
 # --------------------
-HIDDEN_DIM_1 = 16
-HIDDEN_DIM_2 = None
+HIDDEN_DIM_1 = 32
+HIDDEN_DIM_2 = 16
 HIDDEN_DIM_3 = None
 HIDDEN_DIM_4 = None
 DROPOUT_P = 0.25
