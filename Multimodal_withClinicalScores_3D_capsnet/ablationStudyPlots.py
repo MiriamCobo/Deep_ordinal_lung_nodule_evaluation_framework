@@ -170,65 +170,6 @@ std_df = pd.DataFrame({
     }
     for metric, values in metrics_data.items()
 })
-
-
-# custom_std_values = {
-#     "Multimodal": {
-#         "actual_sensitivity": 0.137,
-#         "specificity": 0.049,
-#         "precision": 0.038,
-#         "npv": 0.063,
-#         "f1_score": 0.048,
-#         "accuracy": 0.025,
-#         "balanced_accuracy": 0.050,
-#         "auc": 0.063,
-#         # "threshold_used": 0.056
-#     },
-#     "Image and protein": {
-#         "actual_sensitivity": 0.100,
-#         "specificity": 0.095,
-#         "precision": 0.115,
-#         "npv": 0.040,
-#         "f1_score": 0.041,
-#         "accuracy": 0.040,
-#         "balanced_accuracy": 0.019,
-#         "auc": 0.041,
-#         # "threshold_used": 0.044
-#     },
-#     "Image embedding": {
-#         "actual_sensitivity": 0.052,
-#         "specificity": 0.319,
-#         "precision": 0.243,
-#         "npv": 0.025,
-#         "f1_score": 0.162,
-#         "accuracy": 0.204,
-#         "balanced_accuracy": 0.143,
-#         "auc": 0.148,
-#         # "threshold_used": 0.158
-#     },
-#     "Protein markers": {
-#         "actual_sensitivity": 0.157,
-#         "specificity": 0.151,
-#         "precision": 0.130,
-#         "npv": 0.082,
-#         "f1_score": 0.111,
-#         "accuracy": 0.103,
-#         "balanced_accuracy": 0.087,
-#         "auc": 0.103,
-#         # "threshold_used": 0.231
-#     },
-#     "Clinical scores": {
-#         "actual_sensitivity": 0.328,
-#         "specificity": 0.051,
-#         "precision": 0.105,
-#         "npv": 0.118,
-#         "f1_score": 0.192,
-#         "accuracy": 0.071,
-#         "balanced_accuracy": 0.139,
-#         "auc": 0.223,
-#         # "threshold_used": 0.004
-#     }
-# }
 metric_names = {
     'Recall': 'actual_sensitivity',
     'Specificity': 'specificity',
@@ -241,19 +182,6 @@ metric_names = {
     # 'Threshold at YI': 'threshold_used'
     # 'YI': 'yi'
 }
-# reverse_metric_names = {v: k for k, v in metric_names.items()}
-
-# # === Rename metrics in custom_std_values to match mean_df's column names ===
-# corrected_std = {
-#     model: {
-#         reverse_metric_names[metric]: value
-#         for metric, value in metrics.items()
-#         if metric in reverse_metric_names
-#     }
-#     for model, metrics in custom_std_values.items()
-# }
-# std_df = pd.DataFrame(corrected_std).T
-# std_df = std_df.reindex(index=mean_df.index, columns=mean_df.columns)
 # Print formatted results
 for model in mean_df.index:
     print(f"\n{model}: All metrics at Youden's index:")
@@ -310,6 +238,5 @@ plt.subplots_adjust(left=0.05, right=0.95, top=0.95, bottom=0.25)
 plt.tight_layout()
 
 # === Guardar figura ===
-output_path = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Figures"
-plt.savefig(os.path.join(output_path, "youdenj_barplot_allAblations.png"), bbox_inches="tight", dpi=300)
+plt.savefig(os.path.join(path_to_save_figs, "youdenj_barplot_allAblationsClinSc.png"), bbox_inches="tight", dpi=300)
 plt.show()
