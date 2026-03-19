@@ -97,7 +97,7 @@ for fold in range(n_folds):
 
 
 plt.tight_layout()
-fig_path = os.path.join(path_to_save_figs, "roc_curves_by_fold_AllAblations_clinVar.png")
+fig_path = os.path.join(path_to_save_figs, "roc_curves_by_fold_AllAblations_clinSc.png")
 fig.savefig(fig_path, dpi=300, bbox_inches="tight")
 plt.show()
 
@@ -170,7 +170,6 @@ std_df = pd.DataFrame({
     }
     for metric, values in metrics_data.items()
 })
-
 metric_names = {
     'Recall': 'actual_sensitivity',
     'Specificity': 'specificity',
@@ -183,7 +182,6 @@ metric_names = {
     # 'Threshold at YI': 'threshold_used'
     # 'YI': 'yi'
 }
-
 # Print formatted results
 for model in mean_df.index:
     print(f"\n{model}: All metrics at Youden's index:")
@@ -241,5 +239,5 @@ plt.tight_layout()
 
 # === Guardar figura ===
 output_path = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Figures"
-plt.savefig(os.path.join(output_path, "youdenj_barplot_allAblationsClinVar.png"), bbox_inches="tight", dpi=300)
+plt.savefig(os.path.join(output_path, "youdenj_barplot_allAblations.png"), bbox_inches="tight", dpi=300)
 plt.show()

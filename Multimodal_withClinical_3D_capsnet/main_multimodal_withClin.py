@@ -426,6 +426,7 @@ if __name__ == "__main__":
         fp_clin_bin = df_fp[bin_clin_cols].astype(float).replace({0: -0.5, 1: 0.5}).to_numpy()
         # concatenate
         clin_fp_scaled = np.concatenate([fp_clin_reg, fp_clin_bin], axis=1).astype("float32")
+        assert clin_fp_scaled.shape[1] == clinical_emb_dim, (clin_fp_scaled.shape, clinical_emb_dim)
         img_emb = np.stack(df_fp["image_emb"].values)
         ids = df_fp["ID_proteinData"].tolist()
         labels = df_fp["GT_label"].values

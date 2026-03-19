@@ -255,10 +255,13 @@ class ClinicalOnlyFCNN(_BaseAblationFCNN):
         hidden_dim_3=HIDDEN_DIM_3,
         hidden_dim_4=HIDDEN_DIM_4,
         dropout_p=DROPOUT_P,
-        clin_mid_dim=8,   # <-- added
+        clin_mid_dim1=8,     # same as MultimodalFCNN
+        clin_mid_dim2=16,    # same as MultimodalFCNN (can be None)
     ):
+        clin_out_dim = clin_mid_dim2 if clin_mid_dim2 is not None else clin_mid_dim1
+
         super().__init__(
-            fused_dim=clin_mid_dim,   # <-- updated
+            fused_dim=clin_out_dim,
             hidden_dim_1=hidden_dim_1,
             hidden_dim_2=hidden_dim_2,
             hidden_dim_3=hidden_dim_3,
@@ -266,12 +269,20 @@ class ClinicalOnlyFCNN(_BaseAblationFCNN):
             dropout_p=dropout_p
         )
 
-        self.clin_head = nn.Sequential(
-            nn.Linear(clin_dim, clin_mid_dim),
-            # nn.LayerNorm(clin_mid_dim),
+        clin_modules = [
+            nn.Linear(clin_dim, clin_mid_dim1),
             nn.SiLU(),
             nn.Dropout(dropout_p),
-        )
+        ]
+
+        if clin_mid_dim2 is not None:
+            clin_modules.extend([
+                nn.Linear(clin_mid_dim1, clin_mid_dim2),
+                nn.SiLU(),
+                nn.Dropout(dropout_p),
+            ])
+
+        self.clin_head = nn.Sequential(*clin_modules)
 
     def forward(self, image_emb=None, protein_emb=None, clin_emb=None):
         if clin_emb is None:
