@@ -240,3 +240,299 @@ plt.tight_layout()
 # === Guardar figura ===
 plt.savefig(os.path.join(path_to_save_figs, "youdenj_barplot_allAblationsClinSc.png"), bbox_inches="tight", dpi=300)
 plt.show()
+
+print("Extra separate analysis: Multimodal metrics PET vs Mayo without PET")
+
+path_to_scores_xlsx = "/gpfs/projects/computacion/cobom/data/ZZ_miriam/ProtoCapsExtension/Multimodal_3D_capsnet/clinical_scores/Scores LungAmbition_2julio25_corregido.xlsx" 
+
+# Read Excel 
+df_clin = pd.read_excel(path_to_scores_xlsx, sheet_name="SCORES")
+df_clin = df_clin.rename(columns={"Patient": "ID_proteinData"})
+df_clin["ID_proteinData"] = df_clin["ID_proteinData"].astype(str).str.strip()
+
+# ensure numeric (blanks -> NaN)
+df_clin["MAYO (%)"] = pd.to_numeric(df_clin["MAYO (%)"], errors="coerce")
+df_clin["MAYO (PET, %)"] = pd.to_numeric(df_clin["MAYO (PET, %)"], errors="coerce")
+
+# create flag FIRST (while PET column still exists)
+df_clin["Has_MayoPET"] = ~df_clin["MAYO (PET, %)"].isna()
+
+# create MayoPET_Mayo (in [0,1])
+df_clin["MayoPET_Mayo"] = np.where(
+    df_clin["Has_MayoPET"],
+    df_clin["MAYO (PET, %)"],
+    df_clin["MAYO (%)"]
+) / 100.0
+
+# Mayo-only (in [0,1])
+df_clin["Mayo_only"] = df_clin["MAYO (%)"] / 100.0
+
+df_scores = df_clin[["ID_proteinData", "Has_MayoPET", "MayoPET_Mayo", "Mayo_only"]].copy()
+
+all_metrics = ['AUC', 'Accuracy', 'B. Accuracy', 'Specificity', 'NPV', 'Precision', 'Recall', 'F1-score']
+
+n_folds = 3
+multimodal_base_path = base_paths["Multimodal"]
+multimodal_name_output = name_output_files["Multimodal"]
+
+
+def metrics_at_fixed_sensitivity(y_true, y_scores, sensitivity_target=0.9, path_to_save_roc_curve=None):
+    """
+    Computes metrics at the threshold that yields the closest sensitivity to the target.
+    """
+    fpr, tpr, thresholds = roc_curve(y_true, y_scores)
+    idx = np.argmin(np.abs(tpr - sensitivity_target))
+    selected_threshold = thresholds[idx]
+
+    y_pred = (y_scores >= selected_threshold).astype(int)
+
+    accuracy = accuracy_score(y_true, y_pred)
+    balanced_accuracy = balanced_accuracy_score(y_true, y_pred)
+    precision = precision_score(y_true, y_pred)
+    f1_sc = f1_score(y_true, y_pred)
+    tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
+    specificity = tn / (tn + fp) if (tn + fp) > 0 else 0
+    npv = tn / (tn + fn) if (tn + fn) > 0 else 0
+
+    try:
+        auc = roc_auc_score(y_true, y_scores)
+    except ValueError:
+        auc = float('nan')
+
+    if path_to_save_roc_curve:
+        plt.figure(figsize=(6, 6))
+        plt.plot(fpr, tpr, label=f'ROC curve (AUC = {auc:.2f})')
+        plt.axhline(y=sensitivity_target, color='grey', linestyle='--', label=f'Target Sensitivity = {sensitivity_target}')
+        plt.axvline(x=fpr[idx], color='red', linestyle='--', label=f'Threshold = {selected_threshold:.3f}')
+        plt.xlabel('False Positive Rate')
+        plt.ylabel('True Positive Rate (Sensitivity)')
+        plt.title('ROC Curve with Sensitivity Threshold')
+        plt.legend(loc='lower right')
+        plt.grid(True)
+        plt.tight_layout()
+        plt.savefig(path_to_save_roc_curve)
+        plt.close()
+
+    return {
+        "threshold_at_fixed_sensitivity": selected_threshold,
+        "target_sensitivity": sensitivity_target,
+        "actual_sensitivity": tpr[idx],
+        "specificity": specificity,
+        "precision": precision,
+        "NPV": npv,
+        "f1_score": f1_sc,
+        "accuracy": accuracy,
+        "balanced_accuracy": balanced_accuracy,
+        "auc": auc
+    }
+
+def metrics_at_youden_index(y_true, y_scores, path_to_save_roc_curve=None):
+    """
+    Computes metrics at the threshold that maximizes Youden's Index (sensitivity + specificity - 1).
+    """
+    fpr, tpr, thresholds = roc_curve(y_true, y_scores)
+    youden_index = tpr - fpr
+    idx = np.argmax(youden_index)
+    selected_threshold = thresholds[idx]
+
+    y_pred = (y_scores >= selected_threshold).astype(int)
+
+    accuracy = accuracy_score(y_true, y_pred)
+    balanced_accuracy = balanced_accuracy_score(y_true, y_pred)
+    precision = precision_score(y_true, y_pred)
+    f1_sc = f1_score(y_true, y_pred)
+    tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
+    specificity = tn / (tn + fp) if (tn + fp) > 0 else 0
+    npv = tn / (tn + fn) if (tn + fn) > 0 else 0
+
+    try:
+        auc = roc_auc_score(y_true, y_scores)
+    except ValueError:
+        auc = float('nan')
+
+    if path_to_save_roc_curve:
+        plt.figure(figsize=(6, 6))
+        plt.plot(fpr, tpr, label=f'ROC curve (AUC = {auc:.2f})')
+        plt.axhline(y=tpr[idx], color='grey', linestyle='--', label=f'Sensitivity = {tpr[idx]:.2f}')
+        plt.axvline(x=fpr[idx], color='green', linestyle='--', label=f'Youden Threshold = {selected_threshold:.3f}')
+        plt.xlabel('False Positive Rate')
+        plt.ylabel('True Positive Rate (Sensitivity)')
+        plt.title("ROC Curve with Youden's Index Threshold")
+        plt.legend(loc='lower right')
+        plt.grid(True)
+        plt.tight_layout()
+        plt.savefig(path_to_save_roc_curve)
+        plt.close()
+
+    return {
+        "threshold_at_youden_index": selected_threshold,
+        "actual_sensitivity": tpr[idx],
+        "specificity": specificity,
+        "precision": precision,
+        "NPV": npv,
+        "f1_score": f1_sc,
+        "accuracy": accuracy,
+        "balanced_accuracy": balanced_accuracy,
+        "auc": auc
+    }
+# ========= READ EXCEL + BUILD TWO SCORE VARIANTS =========
+df_clin = pd.read_excel(path_to_scores_xlsx, sheet_name="SCORES")
+df_clin = df_clin.rename(columns={"Patient": "ID_proteinData"})
+df_clin["ID_proteinData"] = df_clin["ID_proteinData"].astype(str).str.strip()
+
+# make sure columns are numeric (blank -> NaN)
+df_clin["MAYO (%)"] = pd.to_numeric(df_clin["MAYO (%)"], errors="coerce")
+df_clin["MAYO (PET, %)"] = pd.to_numeric(df_clin["MAYO (PET, %)"], errors="coerce")
+
+df_clin["Has_MayoPET"] = ~df_clin["MAYO (PET, %)"].isna()
+
+# Mayo-only score in [0,1]
+df_clin["Mayo_only"] = df_clin["MAYO (%)"] / 100.0
+
+# MayoPET_Mayo score in [0,1] (PET if present else Mayo)
+df_clin["MayoPET_Mayo"] = np.where(
+    df_clin["Has_MayoPET"],
+    df_clin["MAYO (PET, %)"],
+    df_clin["MAYO (%)"]
+) / 100.0
+
+df_scores = df_clin[["ID_proteinData", "Mayo_only", "MayoPET_Mayo", "Has_MayoPET"]].copy()
+
+# ========= HELPERS =========
+def summarize_metrics_dicts(dicts_list, key_map, title):
+    """
+    dicts_list: list of dicts (one per fold)
+    key_map: mapping from your printed label -> dict key
+      e.g. {"threshold_used": "threshold_at_youden_index", ...}
+    """
+    print(f"\n{title}")
+    if len(dicts_list) == 0:
+        print("No folds available.")
+        return
+
+    dfm = pd.DataFrame(dicts_list)
+
+    # print in the same order you showed
+    for print_label, dict_key in key_map.items():
+        if dict_key not in dfm.columns:
+            continue
+        mean_val = pd.Series(dfm[dict_key], dtype="float").mean()
+        std_val  = pd.Series(dfm[dict_key], dtype="float").std()
+        print(f"{print_label}: {mean_val:.3f} ± {std_val:.3f}")
+
+def compute_three_sets(y_true, y_scores):
+    """
+    Uses your exact functions.
+    Returns three dicts:
+      - youden dict (adds threshold_used)
+      - sens08 dict (adds threshold_used)
+      - sens09 dict (adds threshold_used)
+    """
+    m_y = metrics_at_youden_index(y_true, y_scores)
+    m_y["threshold_used"] = m_y.pop("threshold_at_youden_index")
+
+    m_08 = metrics_at_fixed_sensitivity(y_true, y_scores, sensitivity_target=0.8)
+    m_08["threshold_used"] = m_08.pop("threshold_at_fixed_sensitivity")
+
+    m_09 = metrics_at_fixed_sensitivity(y_true, y_scores, sensitivity_target=0.9)
+    m_09["threshold_used"] = m_09.pop("threshold_at_fixed_sensitivity")
+
+    return m_y, m_08, m_09
+
+# ========= MAIN: COMPARE MAYO-ONLY VS MAYO(PET-ELSE-MAYO) =========
+results = {
+    "Mayo_only": {"youden": [], "sens08": [], "sens09": []},
+    "MayoPET_Mayo": {"youden": [], "sens08": [], "sens09": []},
+}
+
+print("\n=== Comparing Mayo-only vs Mayo(PET if available else Mayo) on the SAME fold test sets ===")
+
+for fold in range(n_folds):
+    file_path = os.path.join(multimodal_base_path, f"test_predictions_{multimodal_name_output}_fold{fold}.csv")
+    if not os.path.exists(file_path):
+        print(f"[WARNING] missing: {file_path}")
+        continue
+
+    df_pred = pd.read_csv(file_path)
+    df_pred["ID_proteinData"] = df_pred["ID_proteinData"].astype(str).str.strip()
+
+    # merge to attach Mayo scores (we keep GT_label from the fold csv)
+    dfm = df_pred.merge(df_scores, on="ID_proteinData", how="left")
+
+    n_total = len(dfm)
+    n_unmatched = dfm["Mayo_only"].isna().sum()  # missing Mayo or ID not in Excel
+    n_has_pet = int(dfm["Has_MayoPET"].fillna(False).sum())
+
+    print(f"\n--- Fold {fold} ---")
+    print(f"Total test patients: {n_total} | Has PET value: {n_has_pet} | Missing Mayo/ID unmatched: {n_unmatched}")
+
+    # Use ALL patients with Mayo (%) available for Mayo-only
+    df_mayo = dfm.dropna(subset=["Mayo_only"]).copy()
+
+    # Use ALL patients with MayoPET_Mayo available (should be same as Mayo if Mayo exists)
+    df_petmix = dfm.dropna(subset=["MayoPET_Mayo"]).copy()
+
+    # --- Mayo-only ---
+    y_true_m = df_mayo["GT_label"].values
+    y_score_m = df_mayo["Mayo_only"].values
+    my, m08, m09 = compute_three_sets(y_true_m, y_score_m)
+    results["Mayo_only"]["youden"].append(my)
+    results["Mayo_only"]["sens08"].append(m08)
+    results["Mayo_only"]["sens09"].append(m09)
+
+    # --- MayoPET_Mayo ---
+    y_true_p = df_petmix["GT_label"].values
+    y_score_p = df_petmix["MayoPET_Mayo"].values
+    py, p08, p09 = compute_three_sets(y_true_p, y_score_p)
+    results["MayoPET_Mayo"]["youden"].append(py)
+    results["MayoPET_Mayo"]["sens08"].append(p08)
+    results["MayoPET_Mayo"]["sens09"].append(p09)
+
+# ========= PRINT (MEAN ± STD) IN YOUR FORMAT =========
+youden_key_map = {
+    "actual_sensitivity": "actual_sensitivity",
+    "specificity": "specificity",
+    "precision": "precision",
+    "NPV": "NPV",
+    "f1_score": "f1_score",
+    "accuracy": "accuracy",
+    "balanced_accuracy": "balanced_accuracy",
+    "auc": "auc",
+    "threshold_used": "threshold_used",
+}
+
+fixed_key_map = {
+    "target_sensitivity": "target_sensitivity",
+    "actual_sensitivity": "actual_sensitivity",
+    "specificity": "specificity",
+    "precision": "precision",
+    "NPV": "NPV",
+    "f1_score": "f1_score",
+    "accuracy": "accuracy",
+    "balanced_accuracy": "balanced_accuracy",
+    "auc": "auc",
+    "threshold_used": "threshold_used",
+}
+
+for score_name in ["Mayo_only", "MayoPET_Mayo"]:
+    print(f"\n\n============================")
+    print(f"RESULTS FOR: {score_name}")
+    print(f"============================")
+
+    summarize_metrics_dicts(
+        results[score_name]["youden"],
+        youden_key_map,
+        "All metrics at Youden's index:"
+    )
+
+    summarize_metrics_dicts(
+        results[score_name]["sens08"],
+        fixed_key_map,
+        "All metrics at fixed sensitivity of 0.8:"
+    )
+
+    summarize_metrics_dicts(
+        results[score_name]["sens09"],
+        fixed_key_map,
+        "All metrics at fixed sensitivity of 0.9:"
+    )
