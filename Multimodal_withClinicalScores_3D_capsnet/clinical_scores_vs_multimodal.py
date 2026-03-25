@@ -124,9 +124,9 @@ def evaluate_score_against_labels(y_true, y_scores, sensitivity_points=[0.8, 0.9
 
 
 # Load multimodal predictions for each fold
-name_output_file = "RunNew17feb26_2layersMidConcat_SiLU_NoMidClinDim16ProtMidDim32ImgMidDim_FCC32LN_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_min10valAUC_pat20_seed4.txt"
-base_path = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Multimodal_clinSc_model/Test"
-path_to_save_figs = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Figures"
+name_output_file = "Run25march26_2layersMidConcat_SiLU_NoMidClinDim16ProtMidDim32ImgMidDim_FCC32LN_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_min10valAUC_pat20_seed4.txt"
+base_path = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores_MayoBrock/Multimodal_clinSc_model/Test"
+path_to_save_figs = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores_MayoBrock/Figures"
 scores_xlsx = "/gpfs/projects/computacion/cobom/data/ZZ_miriam/ProtoCapsExtension/Multimodal_3D_capsnet/clinical_scores/Scores LungAmbition_2julio25_corregido.xlsx"
 n_folds = 3
 
@@ -239,7 +239,7 @@ for fold in range(n_folds):
     fig.text(x_pos[fold], y_pos, titles[fold], fontsize=16, fontweight='bold', ha='left', va='bottom')
 
 plt.tight_layout()
-plt.savefig(os.path.join(path_to_save_figs, "roc_curves_ClinicalScores.png"), dpi=300, bbox_inches="tight")
+plt.savefig(os.path.join(path_to_save_figs, "roc_curves_ClinicalScores_MayoBrock.png"), dpi=300, bbox_inches="tight")
 plt.close()
 
 # Bar plot of metrics
@@ -281,9 +281,9 @@ plt.xlim([min(index) - bar_width, max(index + bar_width * len(models))])
 plt.ylim([0, 1.05])
 plt.subplots_adjust(left=0.05, right=0.95, top=0.95, bottom=0.25)
 plt.tight_layout()
-plt.savefig(os.path.join(path_to_save_figs, "youdenj_barplot_ClinicalScores.png"), bbox_inches="tight", dpi=300)
+plt.savefig(os.path.join(path_to_save_figs, "youdenj_barplot_ClinicalScores_MayoBrock.png"), bbox_inches="tight", dpi=300)
 plt.close()
 
 missing_df = pd.DataFrame(missing_counts)
-missing_df.to_csv(os.path.join(path_to_save_figs, "missing_scores_per_fold.csv"), index=False)
+missing_df.to_csv(os.path.join(path_to_save_figs, "missing_scores_per_fold_MayoBrock.csv"), index=False)
 print(missing_df)

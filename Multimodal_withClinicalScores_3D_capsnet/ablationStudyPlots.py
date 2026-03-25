@@ -12,7 +12,7 @@ from matplotlib.colors import to_rgb, to_hex
 import numpy as np
 
 # === Configuration ===
-name_multimodal="RunDef17feb26_2layersMidConcat_SiLU_NoMidClinDim16ProtMidDim32ImgMidDim_FCC32LN_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_min10valAUC_pat20_seed4.txt"
+name_multimodal="Run25march26_2layersMidConcat_SiLU_NoMidClinDim16ProtMidDim32ImgMidDim_FCC32LN_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_min10valAUC_pat20_seed4.txt"
 name_output_files = {
     "Multimodal": name_multimodal,
     "Image and protein": "ProteinImage"+name_multimodal,
@@ -20,16 +20,16 @@ name_output_files = {
     "Protein markers": "ProteinOnly"+name_multimodal,
     "Clinical scores": "ClinScOnly"+name_multimodal,
 }
-path_to_save_figs = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Figures"
+path_to_save_figs = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores_MayoBrock/Figures"
 n_folds = 3
 
 # === Base paths for each model ===
 base_paths = {
     "Multimodal": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Multimodal_clinSc_model/Test",
-    "Image and protein": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ProteinImageModel/Test",
-    "Image embedding": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ImageOnlyModel/Test",
-    "Protein markers": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ProteinOnlyModel/Test",
-    "Clinical scores": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ClinicalOnlyModel/Test"
+    "Image and protein": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores_MayoBrock/ProteinImageModel/Test",
+    "Image embedding": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores_MayoBrock/ImageOnlyModel/Test",
+    "Protein markers": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores_MayoBrock/ProteinOnlyModel/Test",
+    "Clinical scores": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores_MayoBrock/ClinicalOnlyModel/Test"
 }
 
 # === Custom color palette (green, blue, coral) ===
@@ -97,7 +97,7 @@ for fold in range(n_folds):
 
 
 plt.tight_layout()
-fig_path = os.path.join(path_to_save_figs, "roc_curves_by_fold_AllAblations_clinSc.png")
+fig_path = os.path.join(path_to_save_figs, "roc_curves_by_fold_AllAblations_clinSc_MayoBrock.png")
 fig.savefig(fig_path, dpi=300, bbox_inches="tight")
 plt.show()
 
@@ -238,143 +238,143 @@ plt.subplots_adjust(left=0.05, right=0.95, top=0.95, bottom=0.25)
 plt.tight_layout()
 
 # === Guardar figura ===
-plt.savefig(os.path.join(path_to_save_figs, "youdenj_barplot_allAblationsClinSc.png"), bbox_inches="tight", dpi=300)
+plt.savefig(os.path.join(path_to_save_figs, "youdenj_barplot_allAblationsClinSc_MayoBrock.png"), bbox_inches="tight", dpi=300)
 plt.show()
 
-print("Extra separate analysis: Multimodal metrics PET vs Mayo without PET")
+# print("Extra separate analysis: Multimodal metrics PET vs Mayo without PET")
 
-path_to_scores_xlsx = "/gpfs/projects/computacion/cobom/data/ZZ_miriam/ProtoCapsExtension/Multimodal_3D_capsnet/clinical_scores/Scores LungAmbition_2julio25_corregido.xlsx" 
+# path_to_scores_xlsx = "/gpfs/projects/computacion/cobom/data/ZZ_miriam/ProtoCapsExtension/Multimodal_3D_capsnet/clinical_scores/Scores LungAmbition_2julio25_corregido.xlsx" 
 
-# Read Excel 
-df_clin = pd.read_excel(path_to_scores_xlsx, sheet_name="SCORES")
-df_clin = df_clin.rename(columns={"Patient": "ID_proteinData"})
-df_clin["ID_proteinData"] = df_clin["ID_proteinData"].astype(str).str.strip()
+# # Read Excel 
+# df_clin = pd.read_excel(path_to_scores_xlsx, sheet_name="SCORES")
+# df_clin = df_clin.rename(columns={"Patient": "ID_proteinData"})
+# df_clin["ID_proteinData"] = df_clin["ID_proteinData"].astype(str).str.strip()
 
-# ensure numeric (blanks -> NaN)
-df_clin["MAYO (%)"] = pd.to_numeric(df_clin["MAYO (%)"], errors="coerce")
-df_clin["MAYO (PET, %)"] = pd.to_numeric(df_clin["MAYO (PET, %)"], errors="coerce")
+# # ensure numeric (blanks -> NaN)
+# df_clin["MAYO (%)"] = pd.to_numeric(df_clin["MAYO (%)"], errors="coerce")
+# df_clin["MAYO (PET, %)"] = pd.to_numeric(df_clin["MAYO (PET, %)"], errors="coerce")
 
-# create flag FIRST (while PET column still exists)
-df_clin["Has_MayoPET"] = ~df_clin["MAYO (PET, %)"].isna()
+# # create flag FIRST (while PET column still exists)
+# df_clin["Has_MayoPET"] = ~df_clin["MAYO (PET, %)"].isna()
 
-# create MayoPET_Mayo (in [0,1])
-df_clin["MayoPET_Mayo"] = np.where(
-    df_clin["Has_MayoPET"],
-    df_clin["MAYO (PET, %)"],
-    df_clin["MAYO (%)"]
-) / 100.0
+# # create MayoPET_Mayo (in [0,1])
+# df_clin["MayoPET_Mayo"] = np.where(
+#     df_clin["Has_MayoPET"],
+#     df_clin["MAYO (PET, %)"],
+#     df_clin["MAYO (%)"]
+# ) / 100.0
 
-# Mayo-only (in [0,1])
-df_clin["Mayo_only"] = df_clin["MAYO (%)"] / 100.0
+# # Mayo-only (in [0,1])
+# df_clin["Mayo_only"] = df_clin["MAYO (%)"] / 100.0
 
-df_scores = df_clin[["ID_proteinData", "Has_MayoPET", "MayoPET_Mayo", "Mayo_only"]].copy()
+# df_scores = df_clin[["ID_proteinData", "Has_MayoPET", "MayoPET_Mayo", "Mayo_only"]].copy()
 
-all_metrics = ['AUC', 'Accuracy', 'B. Accuracy', 'Specificity', 'NPV', 'Precision', 'Recall', 'F1-score']
+# all_metrics = ['AUC', 'Accuracy', 'B. Accuracy', 'Specificity', 'NPV', 'Precision', 'Recall', 'F1-score']
 
-n_folds = 3
-multimodal_base_path = base_paths["Multimodal"]
-multimodal_name_output = name_output_files["Multimodal"]
+# n_folds = 3
+# multimodal_base_path = base_paths["Multimodal"]
+# multimodal_name_output = name_output_files["Multimodal"]
 
 
-def metrics_at_fixed_sensitivity(y_true, y_scores, sensitivity_target=0.9, path_to_save_roc_curve=None):
-    """
-    Computes metrics at the threshold that yields the closest sensitivity to the target.
-    """
-    fpr, tpr, thresholds = roc_curve(y_true, y_scores)
-    idx = np.argmin(np.abs(tpr - sensitivity_target))
-    selected_threshold = thresholds[idx]
+# def metrics_at_fixed_sensitivity(y_true, y_scores, sensitivity_target=0.9, path_to_save_roc_curve=None):
+#     """
+#     Computes metrics at the threshold that yields the closest sensitivity to the target.
+#     """
+#     fpr, tpr, thresholds = roc_curve(y_true, y_scores)
+#     idx = np.argmin(np.abs(tpr - sensitivity_target))
+#     selected_threshold = thresholds[idx]
 
-    y_pred = (y_scores >= selected_threshold).astype(int)
+#     y_pred = (y_scores >= selected_threshold).astype(int)
 
-    accuracy = accuracy_score(y_true, y_pred)
-    balanced_accuracy = balanced_accuracy_score(y_true, y_pred)
-    precision = precision_score(y_true, y_pred)
-    f1_sc = f1_score(y_true, y_pred)
-    tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
-    specificity = tn / (tn + fp) if (tn + fp) > 0 else 0
-    npv = tn / (tn + fn) if (tn + fn) > 0 else 0
+#     accuracy = accuracy_score(y_true, y_pred)
+#     balanced_accuracy = balanced_accuracy_score(y_true, y_pred)
+#     precision = precision_score(y_true, y_pred)
+#     f1_sc = f1_score(y_true, y_pred)
+#     tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
+#     specificity = tn / (tn + fp) if (tn + fp) > 0 else 0
+#     npv = tn / (tn + fn) if (tn + fn) > 0 else 0
 
-    try:
-        auc = roc_auc_score(y_true, y_scores)
-    except ValueError:
-        auc = float('nan')
+#     try:
+#         auc = roc_auc_score(y_true, y_scores)
+#     except ValueError:
+#         auc = float('nan')
 
-    if path_to_save_roc_curve:
-        plt.figure(figsize=(6, 6))
-        plt.plot(fpr, tpr, label=f'ROC curve (AUC = {auc:.2f})')
-        plt.axhline(y=sensitivity_target, color='grey', linestyle='--', label=f'Target Sensitivity = {sensitivity_target}')
-        plt.axvline(x=fpr[idx], color='red', linestyle='--', label=f'Threshold = {selected_threshold:.3f}')
-        plt.xlabel('False Positive Rate')
-        plt.ylabel('True Positive Rate (Sensitivity)')
-        plt.title('ROC Curve with Sensitivity Threshold')
-        plt.legend(loc='lower right')
-        plt.grid(True)
-        plt.tight_layout()
-        plt.savefig(path_to_save_roc_curve)
-        plt.close()
+#     if path_to_save_roc_curve:
+#         plt.figure(figsize=(6, 6))
+#         plt.plot(fpr, tpr, label=f'ROC curve (AUC = {auc:.2f})')
+#         plt.axhline(y=sensitivity_target, color='grey', linestyle='--', label=f'Target Sensitivity = {sensitivity_target}')
+#         plt.axvline(x=fpr[idx], color='red', linestyle='--', label=f'Threshold = {selected_threshold:.3f}')
+#         plt.xlabel('False Positive Rate')
+#         plt.ylabel('True Positive Rate (Sensitivity)')
+#         plt.title('ROC Curve with Sensitivity Threshold')
+#         plt.legend(loc='lower right')
+#         plt.grid(True)
+#         plt.tight_layout()
+#         plt.savefig(path_to_save_roc_curve)
+#         plt.close()
 
-    return {
-        "threshold_at_fixed_sensitivity": selected_threshold,
-        "target_sensitivity": sensitivity_target,
-        "actual_sensitivity": tpr[idx],
-        "specificity": specificity,
-        "precision": precision,
-        "NPV": npv,
-        "f1_score": f1_sc,
-        "accuracy": accuracy,
-        "balanced_accuracy": balanced_accuracy,
-        "auc": auc
-    }
+#     return {
+#         "threshold_at_fixed_sensitivity": selected_threshold,
+#         "target_sensitivity": sensitivity_target,
+#         "actual_sensitivity": tpr[idx],
+#         "specificity": specificity,
+#         "precision": precision,
+#         "NPV": npv,
+#         "f1_score": f1_sc,
+#         "accuracy": accuracy,
+#         "balanced_accuracy": balanced_accuracy,
+#         "auc": auc
+#     }
 
-def metrics_at_youden_index(y_true, y_scores, path_to_save_roc_curve=None):
-    """
-    Computes metrics at the threshold that maximizes Youden's Index (sensitivity + specificity - 1).
-    """
-    fpr, tpr, thresholds = roc_curve(y_true, y_scores)
-    youden_index = tpr - fpr
-    idx = np.argmax(youden_index)
-    selected_threshold = thresholds[idx]
+# def metrics_at_youden_index(y_true, y_scores, path_to_save_roc_curve=None):
+#     """
+#     Computes metrics at the threshold that maximizes Youden's Index (sensitivity + specificity - 1).
+#     """
+#     fpr, tpr, thresholds = roc_curve(y_true, y_scores)
+#     youden_index = tpr - fpr
+#     idx = np.argmax(youden_index)
+#     selected_threshold = thresholds[idx]
 
-    y_pred = (y_scores >= selected_threshold).astype(int)
+#     y_pred = (y_scores >= selected_threshold).astype(int)
 
-    accuracy = accuracy_score(y_true, y_pred)
-    balanced_accuracy = balanced_accuracy_score(y_true, y_pred)
-    precision = precision_score(y_true, y_pred)
-    f1_sc = f1_score(y_true, y_pred)
-    tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
-    specificity = tn / (tn + fp) if (tn + fp) > 0 else 0
-    npv = tn / (tn + fn) if (tn + fn) > 0 else 0
+#     accuracy = accuracy_score(y_true, y_pred)
+#     balanced_accuracy = balanced_accuracy_score(y_true, y_pred)
+#     precision = precision_score(y_true, y_pred)
+#     f1_sc = f1_score(y_true, y_pred)
+#     tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
+#     specificity = tn / (tn + fp) if (tn + fp) > 0 else 0
+#     npv = tn / (tn + fn) if (tn + fn) > 0 else 0
 
-    try:
-        auc = roc_auc_score(y_true, y_scores)
-    except ValueError:
-        auc = float('nan')
+#     try:
+#         auc = roc_auc_score(y_true, y_scores)
+#     except ValueError:
+#         auc = float('nan')
 
-    if path_to_save_roc_curve:
-        plt.figure(figsize=(6, 6))
-        plt.plot(fpr, tpr, label=f'ROC curve (AUC = {auc:.2f})')
-        plt.axhline(y=tpr[idx], color='grey', linestyle='--', label=f'Sensitivity = {tpr[idx]:.2f}')
-        plt.axvline(x=fpr[idx], color='green', linestyle='--', label=f'Youden Threshold = {selected_threshold:.3f}')
-        plt.xlabel('False Positive Rate')
-        plt.ylabel('True Positive Rate (Sensitivity)')
-        plt.title("ROC Curve with Youden's Index Threshold")
-        plt.legend(loc='lower right')
-        plt.grid(True)
-        plt.tight_layout()
-        plt.savefig(path_to_save_roc_curve)
-        plt.close()
+#     if path_to_save_roc_curve:
+#         plt.figure(figsize=(6, 6))
+#         plt.plot(fpr, tpr, label=f'ROC curve (AUC = {auc:.2f})')
+#         plt.axhline(y=tpr[idx], color='grey', linestyle='--', label=f'Sensitivity = {tpr[idx]:.2f}')
+#         plt.axvline(x=fpr[idx], color='green', linestyle='--', label=f'Youden Threshold = {selected_threshold:.3f}')
+#         plt.xlabel('False Positive Rate')
+#         plt.ylabel('True Positive Rate (Sensitivity)')
+#         plt.title("ROC Curve with Youden's Index Threshold")
+#         plt.legend(loc='lower right')
+#         plt.grid(True)
+#         plt.tight_layout()
+#         plt.savefig(path_to_save_roc_curve)
+#         plt.close()
 
-    return {
-        "threshold_at_youden_index": selected_threshold,
-        "actual_sensitivity": tpr[idx],
-        "specificity": specificity,
-        "precision": precision,
-        "NPV": npv,
-        "f1_score": f1_sc,
-        "accuracy": accuracy,
-        "balanced_accuracy": balanced_accuracy,
-        "auc": auc
-    }
+#     return {
+#         "threshold_at_youden_index": selected_threshold,
+#         "actual_sensitivity": tpr[idx],
+#         "specificity": specificity,
+#         "precision": precision,
+#         "NPV": npv,
+#         "f1_score": f1_sc,
+#         "accuracy": accuracy,
+#         "balanced_accuracy": balanced_accuracy,
+#         "auc": auc
+#     }
 # # ========= READ EXCEL + BUILD TWO SCORE VARIANTS =========
 # df_clin = pd.read_excel(path_to_scores_xlsx, sheet_name="SCORES")
 # df_clin = df_clin.rename(columns={"Patient": "ID_proteinData"})
