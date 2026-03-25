@@ -96,11 +96,19 @@ if __name__ == "__main__":
     # rename column "Patient" to "ID_proteinData"
     df_clin = df_clin.rename(columns={"Patient": "ID_proteinData"})
     df_clin["ID_proteinData"] = df_clin["ID_proteinData"].astype(str)
-    # create new columns named MayoPET_Mayo and Brock
-    df_clin['MayoPET_Mayo'] = np.where(~df_clin["MAYO (PET, %)"].isna(), df_clin["MAYO (PET, %)"], df_clin["MAYO (%)"]) / 100
+    # create new columns named Mayo and Brock
+    if config_args.MayoPET == "Yes":
+        df_clin['Mayo'] = np.where(~df_clin["MAYO (PET, %)"].isna(), df_clin["MAYO (PET, %)"], df_clin["MAYO (%)"]) / 100
+        print("Using Mayo (PET, %) where available, otherwise Mayo (%)")
+    if config_args.MayoPET == "No":
+        df_clin['Mayo'] = df_clin["MAYO (%)"].values / 100
+        print("Using Mayo (%) instead of Mayo (PET, %)")
+    else: 
+        # throw error if MayoPET value is not "Yes" or "No"
+        raise ValueError(f"Invalid value for MayoPET: {config_args.MayoPET}. Expected 'Yes' or 'No'.")
     df_clin['Brock'] = df_clin["Cancer_Probability BROCK (%)"].values / 100
-    # drop all columns except ID_proteinData, MayoPET_Mayo, Brock
-    df_clin = df_clin[["ID_proteinData", "MayoPET_Mayo", "Brock"]]
+    # drop all columns except ID_proteinData, Mayo, Brock
+    df_clin = df_clin[["ID_proteinData", "Mayo", "Brock"]]
     # print shape df_clin
     print("Clinical scores shape:", df_clin.shape, "columns:", df_clin.columns.tolist())
     ### end new
@@ -110,7 +118,7 @@ if __name__ == "__main__":
     df_fp = df_fp.merge(df_clin, on="ID_proteinData", how="inner") # revise we dont lose patients
 
     # define type of clinical variables
-    reg_clin_cols = ["MayoPET_Mayo", "Brock"]
+    reg_clin_cols = ["Mayo", "Brock"]
     clin_cols = reg_clin_cols
     
     # print number of lung cancer and benign nodules in df_prot

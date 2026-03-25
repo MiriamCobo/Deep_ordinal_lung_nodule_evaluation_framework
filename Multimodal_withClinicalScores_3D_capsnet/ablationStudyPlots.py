@@ -375,164 +375,181 @@ def metrics_at_youden_index(y_true, y_scores, path_to_save_roc_curve=None):
         "balanced_accuracy": balanced_accuracy,
         "auc": auc
     }
-# ========= READ EXCEL + BUILD TWO SCORE VARIANTS =========
-df_clin = pd.read_excel(path_to_scores_xlsx, sheet_name="SCORES")
-df_clin = df_clin.rename(columns={"Patient": "ID_proteinData"})
-df_clin["ID_proteinData"] = df_clin["ID_proteinData"].astype(str).str.strip()
+# # ========= READ EXCEL + BUILD TWO SCORE VARIANTS =========
+# df_clin = pd.read_excel(path_to_scores_xlsx, sheet_name="SCORES")
+# df_clin = df_clin.rename(columns={"Patient": "ID_proteinData"})
+# df_clin["ID_proteinData"] = df_clin["ID_proteinData"].astype(str)
 
-# make sure columns are numeric (blank -> NaN)
-df_clin["MAYO (%)"] = pd.to_numeric(df_clin["MAYO (%)"], errors="coerce")
-df_clin["MAYO (PET, %)"] = pd.to_numeric(df_clin["MAYO (PET, %)"], errors="coerce")
+# # make sure columns are numeric (blank -> NaN)
+# # df_clin["MAYO (%)"] = pd.to_numeric(df_clin["MAYO (%)"], errors="coerce")
+# # df_clin["MAYO (PET, %)"] = pd.to_numeric(df_clin["MAYO (PET, %)"], errors="coerce")
 
-df_clin["Has_MayoPET"] = ~df_clin["MAYO (PET, %)"].isna()
+# df_clin["Has_MayoPET"] = ~df_clin["MAYO (PET, %)"].isna()
 
-# Mayo-only score in [0,1]
-df_clin["Mayo_only"] = df_clin["MAYO (%)"] / 100.0
+# # Mayo-only score in [0,1]
+# df_clin["Mayo_only"] = df_clin["MAYO (%)"] / 100.0
 
-# MayoPET_Mayo score in [0,1] (PET if present else Mayo)
-df_clin["MayoPET_Mayo"] = np.where(
-    df_clin["Has_MayoPET"],
-    df_clin["MAYO (PET, %)"],
-    df_clin["MAYO (%)"]
-) / 100.0
+# # MayoPET_Mayo score in [0,1] (PET if present else Mayo)
+# df_clin["MayoPET_Mayo"] = np.where(~df_clin["MAYO (PET, %)"].isna(), df_clin["MAYO (PET, %)"], df_clin["MAYO (%)"]) / 100
 
-df_scores = df_clin[["ID_proteinData", "Mayo_only", "MayoPET_Mayo", "Has_MayoPET"]].copy()
+# df_scores = df_clin[["ID_proteinData", "Mayo_only", "MayoPET_Mayo", "Has_MayoPET"]].copy()
 
-# ========= HELPERS =========
-def summarize_metrics_dicts(dicts_list, key_map, title):
-    """
-    dicts_list: list of dicts (one per fold)
-    key_map: mapping from your printed label -> dict key
-      e.g. {"threshold_used": "threshold_at_youden_index", ...}
-    """
-    print(f"\n{title}")
-    if len(dicts_list) == 0:
-        print("No folds available.")
-        return
+# # ========= HELPERS =========
+# def summarize_metrics_dicts(dicts_list, key_map, title):
+#     """
+#     dicts_list: list of dicts (one per fold)
+#     key_map: mapping from your printed label -> dict key
+#       e.g. {"threshold_used": "threshold_at_youden_index", ...}
+#     """
+#     print(f"\n{title}")
+#     if len(dicts_list) == 0:
+#         print("No folds available.")
+#         return
 
-    dfm = pd.DataFrame(dicts_list)
+#     dfm = pd.DataFrame(dicts_list)
 
-    # print in the same order you showed
-    for print_label, dict_key in key_map.items():
-        if dict_key not in dfm.columns:
-            continue
-        mean_val = pd.Series(dfm[dict_key], dtype="float").mean()
-        std_val  = pd.Series(dfm[dict_key], dtype="float").std()
-        print(f"{print_label}: {mean_val:.3f} ± {std_val:.3f}")
+#     # print in the same order you showed
+#     for print_label, dict_key in key_map.items():
+#         if dict_key not in dfm.columns:
+#             continue
+#         mean_val = pd.Series(dfm[dict_key], dtype="float").mean()
+#         std_val  = pd.Series(dfm[dict_key], dtype="float").std()
+#         print(f"{print_label}: {mean_val:.3f} ± {std_val:.3f}")
 
-def compute_three_sets(y_true, y_scores):
-    """
-    Uses your exact functions.
-    Returns three dicts:
-      - youden dict (adds threshold_used)
-      - sens08 dict (adds threshold_used)
-      - sens09 dict (adds threshold_used)
-    """
-    m_y = metrics_at_youden_index(y_true, y_scores)
-    m_y["threshold_used"] = m_y.pop("threshold_at_youden_index")
+# def compute_three_sets(y_true, y_scores):
+#     """
+#     Uses your exact functions.
+#     Returns three dicts:
+#       - youden dict (adds threshold_used)
+#       - sens08 dict (adds threshold_used)
+#       - sens09 dict (adds threshold_used)
+#     """
+#     m_y = metrics_at_youden_index(y_true, y_scores)
+#     m_y["threshold_used"] = m_y.pop("threshold_at_youden_index")
 
-    m_08 = metrics_at_fixed_sensitivity(y_true, y_scores, sensitivity_target=0.8)
-    m_08["threshold_used"] = m_08.pop("threshold_at_fixed_sensitivity")
+#     m_08 = metrics_at_fixed_sensitivity(y_true, y_scores, sensitivity_target=0.8)
+#     m_08["threshold_used"] = m_08.pop("threshold_at_fixed_sensitivity")
 
-    m_09 = metrics_at_fixed_sensitivity(y_true, y_scores, sensitivity_target=0.9)
-    m_09["threshold_used"] = m_09.pop("threshold_at_fixed_sensitivity")
+#     m_09 = metrics_at_fixed_sensitivity(y_true, y_scores, sensitivity_target=0.9)
+#     m_09["threshold_used"] = m_09.pop("threshold_at_fixed_sensitivity")
 
-    return m_y, m_08, m_09
+#     return m_y, m_08, m_09
 
-# ========= MAIN: COMPARE MAYO-ONLY VS MAYO(PET-ELSE-MAYO) =========
-results = {
-    "Mayo_only": {"youden": [], "sens08": [], "sens09": []},
-    "MayoPET_Mayo": {"youden": [], "sens08": [], "sens09": []},
-}
+# # ========= MAIN: COMPARE MAYO-ONLY VS MAYO(PET-ELSE-MAYO) =========
+# results = {
+#     "Mayo_only": {"youden": [], "sens08": [], "sens09": []},
+#     "MayoPET_Mayo": {"youden": [], "sens08": [], "sens09": []},
+# }
 
-print("\n=== Comparing Mayo-only vs Mayo(PET if available else Mayo) on the SAME fold test sets ===")
+# print("\n=== Multimodal model metrics split by Has_MayoPET (PET vs no PET) ===")
 
-for fold in range(n_folds):
-    file_path = os.path.join(multimodal_base_path, f"test_predictions_{multimodal_name_output}_fold{fold}.csv")
-    if not os.path.exists(file_path):
-        print(f"[WARNING] missing: {file_path}")
-        continue
+# for fold in range(n_folds):
+#     file_path = os.path.join(multimodal_base_path, f"test_predictions_{multimodal_name_output}_fold{fold}.csv")
+#     if not os.path.exists(file_path):
+#         print(f"[WARNING] missing: {file_path}")
+#         continue
 
-    df_pred = pd.read_csv(file_path)
-    df_pred["ID_proteinData"] = df_pred["ID_proteinData"].astype(str).str.strip()
+#     df_pred = pd.read_csv(file_path)
+#     df_pred["ID_proteinData"] = df_pred["ID_proteinData"].astype(str).str.strip()
 
-    # merge to attach Mayo scores (we keep GT_label from the fold csv)
-    dfm = df_pred.merge(df_scores, on="ID_proteinData", how="left")
+#     # Merge only the fields needed for grouping (and optional Mayo_only to filter missing Mayo)
+#     dfm = df_pred.merge(df_scores[["ID_proteinData", "Has_MayoPET", "Mayo_only"]], on="ID_proteinData", how="left")
 
-    n_total = len(dfm)
-    n_unmatched = dfm["Mayo_only"].isna().sum()  # missing Mayo or ID not in Excel
-    n_has_pet = int(dfm["Has_MayoPET"].fillna(False).sum())
+#     # Count unmatched IDs (not found in Excel)
+#     n_unmatched = dfm["Has_MayoPET"].isna().sum()
 
-    print(f"\n--- Fold {fold} ---")
-    print(f"Total test patients: {n_total} | Has PET value: {n_has_pet} | Missing Mayo/ID unmatched: {n_unmatched}")
+#     # Optional: keep only patients that have Mayo (%) available in the Excel
+#     # (so "no PET" truly means "Mayo only", not "missing from Excel")
+#     dfm = dfm.dropna(subset=["Mayo_only"]).copy()
 
-    # Use ALL patients with Mayo (%) available for Mayo-only
-    df_mayo = dfm.dropna(subset=["Mayo_only"]).copy()
+#     # Now split by Has_MayoPET
+#     dfm["Has_MayoPET"] = dfm["Has_MayoPET"].fillna(False)
+#     df_pet = dfm[dfm["Has_MayoPET"]].copy()
+#     df_no_pet = dfm[~dfm["Has_MayoPET"]].copy()
 
-    # Use ALL patients with MayoPET_Mayo available (should be same as Mayo if Mayo exists)
-    df_petmix = dfm.dropna(subset=["MayoPET_Mayo"]).copy()
+#     def counts(subdf):
+#         n = len(subdf)
+#         n_pos = int((subdf["GT_label"] == 1).sum())
+#         n_neg = int((subdf["GT_label"] == 0).sum())
+#         return n, n_pos, n_neg
 
-    # --- Mayo-only ---
-    y_true_m = df_mayo["GT_label"].values
-    y_score_m = df_mayo["Mayo_only"].values
-    my, m08, m09 = compute_three_sets(y_true_m, y_score_m)
-    results["Mayo_only"]["youden"].append(my)
-    results["Mayo_only"]["sens08"].append(m08)
-    results["Mayo_only"]["sens09"].append(m09)
+#     n_all, n_all_pos, n_all_neg = counts(dfm)
+#     n_pet, n_pet_pos, n_pet_neg = counts(df_pet)
+#     n_nopet, n_nopet_pos, n_nopet_neg = counts(df_no_pet)
 
-    # --- MayoPET_Mayo ---
-    y_true_p = df_petmix["GT_label"].values
-    y_score_p = df_petmix["MayoPET_Mayo"].values
-    py, p08, p09 = compute_three_sets(y_true_p, y_score_p)
-    results["MayoPET_Mayo"]["youden"].append(py)
-    results["MayoPET_Mayo"]["sens08"].append(p08)
-    results["MayoPET_Mayo"]["sens09"].append(p09)
+#     print(f"\n--- Fold {fold} ---")
+#     print(f"Total with Mayo available: n={n_all} (pos={n_all_pos}, neg={n_all_neg}) | unmatched_in_excel={n_unmatched}")
+#     print(f"PET group (Has_MayoPET=True):  n={n_pet} (pos={n_pet_pos}, neg={n_pet_neg})")
+#     print(f"No-PET group (Mayo only):     n={n_nopet} (pos={n_nopet_pos}, neg={n_nopet_neg})")
 
-# ========= PRINT (MEAN ± STD) IN YOUR FORMAT =========
-youden_key_map = {
-    "actual_sensitivity": "actual_sensitivity",
-    "specificity": "specificity",
-    "precision": "precision",
-    "NPV": "NPV",
-    "f1_score": "f1_score",
-    "accuracy": "accuracy",
-    "balanced_accuracy": "balanced_accuracy",
-    "auc": "auc",
-    "threshold_used": "threshold_used",
-}
+#     # IMPORTANT: we evaluate the MULTIMODAL model output, not Mayo scores
+#     # --- PET group ---
+#     if len(df_pet) > 0 and len(np.unique(df_pet["GT_label"].values)) > 1:
+#         y_true = df_pet["GT_label"].values
+#         y_scores = df_pet["pred"].values
+#         my, m08, m09 = compute_three_sets(y_true, y_scores)
+#         results["multimodal_pet"]["youden"].append(my)
+#         results["multimodal_pet"]["sens08"].append(m08)
+#         results["multimodal_pet"]["sens09"].append(m09)
+#     else:
+#         print("  [PET group] skipped (needs both classes to compute ROC-based thresholds)")
 
-fixed_key_map = {
-    "target_sensitivity": "target_sensitivity",
-    "actual_sensitivity": "actual_sensitivity",
-    "specificity": "specificity",
-    "precision": "precision",
-    "NPV": "NPV",
-    "f1_score": "f1_score",
-    "accuracy": "accuracy",
-    "balanced_accuracy": "balanced_accuracy",
-    "auc": "auc",
-    "threshold_used": "threshold_used",
-}
+#     # --- No-PET group ---
+#     if len(df_no_pet) > 0 and len(np.unique(df_no_pet["GT_label"].values)) > 1:
+#         y_true = df_no_pet["GT_label"].values
+#         y_scores = df_no_pet["pred"].values
+#         ny, n08, n09 = compute_three_sets(y_true, y_scores)
+#         results["multimodal_no_pet"]["youden"].append(ny)
+#         results["multimodal_no_pet"]["sens08"].append(n08)
+#         results["multimodal_no_pet"]["sens09"].append(n09)
+#     else:
+#         print("  [No-PET group] skipped (needs both classes to compute ROC-based thresholds)")
 
-for score_name in ["Mayo_only", "MayoPET_Mayo"]:
-    print(f"\n\n============================")
-    print(f"RESULTS FOR: {score_name}")
-    print(f"============================")
+# # ========= PRINT (MEAN ± STD) =========
+# youden_key_map = {
+#     "actual_sensitivity": "actual_sensitivity",
+#     "specificity": "specificity",
+#     "precision": "precision",
+#     "NPV": "NPV",
+#     "f1_score": "f1_score",
+#     "accuracy": "accuracy",
+#     "balanced_accuracy": "balanced_accuracy",
+#     "auc": "auc",
+#     "threshold_used": "threshold_used",
+# }
 
-    summarize_metrics_dicts(
-        results[score_name]["youden"],
-        youden_key_map,
-        "All metrics at Youden's index:"
-    )
+# fixed_key_map = {
+#     "target_sensitivity": "target_sensitivity",
+#     "actual_sensitivity": "actual_sensitivity",
+#     "specificity": "specificity",
+#     "precision": "precision",
+#     "NPV": "NPV",
+#     "f1_score": "f1_score",
+#     "accuracy": "accuracy",
+#     "balanced_accuracy": "balanced_accuracy",
+#     "auc": "auc",
+#     "threshold_used": "threshold_used",
+# }
 
-    summarize_metrics_dicts(
-        results[score_name]["sens08"],
-        fixed_key_map,
-        "All metrics at fixed sensitivity of 0.8:"
-    )
+# for score_name in ["Mayo_only", "MayoPET_Mayo"]:
+#     print(f"\n\n============================")
+#     print(f"RESULTS FOR: {score_name}")
+#     print(f"============================")
 
-    summarize_metrics_dicts(
-        results[score_name]["sens09"],
-        fixed_key_map,
-        "All metrics at fixed sensitivity of 0.9:"
-    )
+#     summarize_metrics_dicts(
+#         results[score_name]["youden"],
+#         youden_key_map,
+#         "All metrics at Youden's index:"
+#     )
+
+#     summarize_metrics_dicts(
+#         results[score_name]["sens08"],
+#         fixed_key_map,
+#         "All metrics at fixed sensitivity of 0.8:"
+#     )
+
+#     summarize_metrics_dicts(
+#         results[score_name]["sens09"],
+#         fixed_key_map,
+#         "All metrics at fixed sensitivity of 0.9:"
+#     )
