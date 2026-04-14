@@ -24,6 +24,8 @@ import glob
 import seaborn as sns
 import matplotlib.patches as mpatches
 
+from captum.attr import IntegratedGradients
+
 class MultimodalDataset(torch.utils.data.Dataset):
     def __init__(self, image_emb, protein_emb, clin_emb, labels, ids):
         self.image_emb = torch.tensor(image_emb, dtype=torch.float32)
@@ -45,6 +47,29 @@ def make_loader(df, batch_size, prot_cols, clin_cols, shuffle=False):
     labels = df["GT_label"].astype(np.float32).values
     ids = df["ID_proteinData"].tolist()
     return DataLoader(MultimodalDataset(img_emb, prot_emb, clin_emb, labels, ids), batch_size=batch_size, shuffle=shuffle)
+
+def save_feature_importance_barplot(summary_df, value_col, output_path, title, top_n=30):
+    plot_df = summary_df.sort_values(by=value_col, ascending=False).head(top_n).copy()
+
+    color_map = {
+        "image": "#1f77b4",
+        "protein": "#e76f51",
+        "clinical": "#A8C686"
+    }
+    colors = [color_map.get(ft, "gray") for ft in plot_df["feature_type"]]
+
+    plt.figure(figsize=(12, 8))
+    plt.barh(
+        plot_df["feature_name"].iloc[::-1],
+        plot_df[value_col].iloc[::-1],
+        color=colors[::-1]
+    )
+    plt.xlabel(value_col)
+    plt.ylabel("Features")
+    plt.title(title)
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=300, bbox_inches="tight")
+    plt.close()
 
 if __name__ == "__main__":
     import argparse
@@ -100,7 +125,7 @@ if __name__ == "__main__":
     if config_args.MayoPET == "Yes":
         df_clin['Mayo'] = np.where(~df_clin["MAYO (PET, %)"].isna(), df_clin["MAYO (PET, %)"], df_clin["MAYO (%)"]) / 100
         print("Using Mayo (PET, %) where available, otherwise Mayo (%)")
-    if config_args.MayoPET == "No":
+    elif config_args.MayoPET == "No":
         df_clin['Mayo'] = df_clin["MAYO (%)"].values / 100
         print("Using Mayo (%) instead of Mayo (PET, %)")
     else: 
@@ -448,10 +473,8 @@ if __name__ == "__main__":
         }
         sys.stdout.flush()
 
-        print("Shap values for fold", fold)
-        # compute shap values
-        model.eval()
-        model.cpu()
+        print("Posthoc XAI for fold", fold)
+        
         # columns names
         n_img_feats = np.stack(train_df["image_emb"].values).shape[1]
         n_prot_feats = len(prot_cols)
@@ -472,7 +495,155 @@ if __name__ == "__main__":
                             columns=feature_names)
         X_test = pd.DataFrame(np.concatenate([np.stack(test_df["image_emb"].values), test_df[prot_cols].values, test_df[clin_cols].values], axis=1),
                             columns=feature_names)
+        
+        ### Integrated gradients
+        # We compute IG on the raw model output (logit), which is what your model returns.
+        # Baseline choice here: zeros for all three modalities.
+        # This keeps your current scaling / preprocessing logic untouched.
+        model.eval()
 
+        ig = IntegratedGradients(model)
+        ig_n_steps = 64
+
+        ig_img_list = []
+        ig_prot_list = []
+        ig_clin_list = []
+        ig_delta_list = []
+        ig_ids = []
+
+        for img_batch, prot_batch, clin_batch, _, batch_ids in test_loader:
+            img_batch = img_batch.to(device)
+            prot_batch = prot_batch.to(device)
+            clin_batch = clin_batch.to(device)
+            # all zeros baseline - this could be improved particularly for the img emb!!!
+            img_baseline = torch.zeros_like(img_batch)
+            prot_baseline = torch.zeros_like(prot_batch)
+            clin_baseline = torch.zeros_like(clin_batch)
+
+            (attr_img, attr_prot, attr_clin), delta = ig.attribute(
+                inputs=(img_batch, prot_batch, clin_batch),
+                baselines=(img_baseline, prot_baseline, clin_baseline),
+                n_steps=ig_n_steps,
+                internal_batch_size=img_batch.shape[0],
+                return_convergence_delta=True
+            )
+
+            ig_img_list.append(attr_img.detach().cpu().numpy())
+            ig_prot_list.append(attr_prot.detach().cpu().numpy())
+            ig_clin_list.append(attr_clin.detach().cpu().numpy())
+            ig_delta_list.append(delta.detach().cpu().numpy())
+            ig_ids.extend(list(batch_ids))
+
+        ig_img_values = np.concatenate(ig_img_list, axis=0)
+        ig_prot_values = np.concatenate(ig_prot_list, axis=0)
+        ig_clin_values = np.concatenate(ig_clin_list, axis=0)
+        ig_delta_values = np.concatenate(ig_delta_list, axis=0)
+
+        # Concatenate all IG values to match your SHAP feature layout
+        ig_values_all = np.concatenate(
+            [ig_img_values, ig_prot_values, ig_clin_values],
+            axis=1
+        )
+
+        ig_output_path = os.path.join(config_args.path_to_save_outputs, "Test")
+        os.makedirs(ig_output_path, exist_ok=True)
+
+        # Save per-sample convergence delta
+        ig_delta_df = pd.DataFrame({
+            "ID_proteinData": ig_ids,
+            "convergence_delta": ig_delta_values
+        })
+        ig_delta_df.to_csv(
+            os.path.join(ig_output_path, f"ig_convergence_delta_test_{config_args.name_output_file}_fold{fold}.csv"),
+            index=False
+        )
+        print(f"IG mean |convergence delta| fold {fold}: {np.abs(ig_delta_values).mean():.6e}")
+
+        # Build summary exactly parallel to your SHAP summary
+        mean_abs_ig = np.abs(ig_values_all).mean(axis=0)
+
+        ig_summary_df = pd.DataFrame({
+            "mean_abs_ig": mean_abs_ig,
+            "feature_name": feature_names,
+            "feature_type": (["image"] * n_img_feats) + (["protein"] * n_prot_feats) + (["clinical"] * n_clin_feats),
+            "feature_index": list(range(len(feature_names)))
+        })
+
+        total_ig = mean_abs_ig.sum()
+        if total_ig == 0:
+            print(f"[WARNING] Total IG sum is zero in fold {fold}")
+            relative_importance_all_ig = np.zeros_like(mean_abs_ig)
+        else:
+            relative_importance_all_ig = mean_abs_ig / total_ig
+
+        ig_summary_df["relative_importance"] = relative_importance_all_ig
+
+        # Save full combined summaries
+        ig_summary_df.to_csv(
+            os.path.join(ig_output_path, f"ig_summary_test_{config_args.name_output_file}_fold{fold}.csv"),
+            index=False
+        )
+        ig_summary_df.sort_values(by="relative_importance", ascending=False).to_csv(
+            os.path.join(ig_output_path, f"ig_summary_relative_test_{config_args.name_output_file}_fold{fold}.csv"),
+            index=False
+        )
+
+        # Save modality-specific summaries
+        for modality in ["image", "protein", "clinical"]:
+            ig_mod_df = ig_summary_df[ig_summary_df["feature_type"] == modality].copy()
+            modality_total = ig_mod_df["mean_abs_ig"].sum()
+
+            if modality_total == 0:
+                ig_mod_df["relative_importance_within_modality"] = 0.0
+            else:
+                ig_mod_df["relative_importance_within_modality"] = ig_mod_df["mean_abs_ig"] / modality_total
+
+            ig_mod_df.sort_values(
+                by="relative_importance_within_modality",
+                ascending=False
+            ).to_csv(
+                os.path.join(
+                    ig_output_path,
+                    f"ig_summary_{modality}_test_{config_args.name_output_file}_fold{fold}.csv"
+                ),
+                index=False
+            )
+
+        # Save combined top-feature plot
+        save_feature_importance_barplot(
+            summary_df=ig_summary_df,
+            value_col="relative_importance",
+            output_path=os.path.join(
+                ig_output_path,
+                f"ig_bar_plot_test_{config_args.name_output_file}_fold{fold}.png"
+            ),
+            title=f"Top IG Features (Fold {fold})",
+            top_n=30
+        )
+
+        # Save per-modality plots
+        for modality in ["image", "protein", "clinical"]:
+            ig_mod_df = ig_summary_df[ig_summary_df["feature_type"] == modality].copy()
+            modality_total = ig_mod_df["mean_abs_ig"].sum()
+            if modality_total == 0:
+                ig_mod_df["relative_importance_within_modality"] = 0.0
+            else:
+                ig_mod_df["relative_importance_within_modality"] = ig_mod_df["mean_abs_ig"] / modality_total
+
+            save_feature_importance_barplot(
+                summary_df=ig_mod_df,
+                value_col="relative_importance_within_modality",
+                output_path=os.path.join(
+                    ig_output_path,
+                    f"ig_bar_plot_{modality}_test_{config_args.name_output_file}_fold{fold}.png"
+                ),
+                title=f"Top {modality.capitalize()} IG Features (Fold {fold})",
+                top_n=30
+            )
+
+        print("Shap values for fold", fold)
+        ### SHAP values
+        model.cpu()
         # Define a prediction function wrapper for SHAP
         def model_predict(X_numpy):
             X_tensor = torch.tensor(X_numpy, dtype=torch.float32)
@@ -737,6 +908,149 @@ if __name__ == "__main__":
     plt.grid(False)
     # Save the figure
     plt.savefig(os.path.join(shap_output_path, f"global_shap_bar_plot_test_{config_args.name_output_file}.png"), dpi=300, bbox_inches='tight')
+    plt.close()
+
+    ### Integrated gradientes
+    print("\nIntegrated Gradients across folds")
+    ig_csvs = glob.glob(
+        os.path.join(
+            config_args.path_to_save_outputs,
+            "Test",
+            f"ig_summary_relative_test_{config_args.name_output_file}_fold*.csv"
+        )
+    )
+
+    all_ig_dfs = []
+
+    for csv_path in ig_csvs:
+        df = pd.read_csv(csv_path)
+        all_ig_dfs.append(df[["feature_name", "relative_importance"]].set_index("feature_name"))
+
+    ig_matrix = pd.concat(all_ig_dfs, axis=1)
+    ig_matrix.columns = [f"fold_{i}" for i in range(len(ig_csvs))]
+    ig_matrix["mean_relative_importance"] = ig_matrix.mean(axis=1)
+    ig_matrix["std_relative_importance"] = ig_matrix.std(axis=1)
+
+    ig_matrix_sorted = ig_matrix.sort_values("mean_relative_importance", ascending=False)
+    ig_matrix_sorted.to_csv(
+        os.path.join(
+            config_args.path_to_save_outputs,
+            "Test",
+            f"global_ig_feature_ranking_{config_args.name_output_file}.csv"
+        )
+    )
+
+    ig_global_summary_df = ig_matrix_sorted.reset_index().rename(columns={"index": "feature_name"})
+    ig_global_summary_df["feature_type"] = ig_global_summary_df["feature_name"].apply(
+        lambda x: "image" if x.startswith("img_") else ("clinical" if x in clin_cols else "protein")
+    )
+
+    # Save modality-specific global summaries
+    for modality in ["image", "protein", "clinical"]:
+        ig_mod_global_df = ig_global_summary_df[ig_global_summary_df["feature_type"] == modality].copy()
+        modality_total = ig_mod_global_df["mean_relative_importance"].sum()
+
+        if modality_total == 0:
+            ig_mod_global_df["relative_importance_within_modality"] = 0.0
+        else:
+            ig_mod_global_df["relative_importance_within_modality"] = (
+                ig_mod_global_df["mean_relative_importance"] / modality_total
+            )
+
+        ig_mod_global_df.sort_values(
+            by="relative_importance_within_modality",
+            ascending=False
+        ).to_csv(
+            os.path.join(
+                config_args.path_to_save_outputs,
+                "Test",
+                f"global_ig_feature_ranking_{modality}_{config_args.name_output_file}.csv"
+            ),
+            index=False
+        )
+
+    top_n_ig_features = 50
+    print(f"Top {top_n_ig_features} IG features based on mean relative importance:")
+    print(ig_global_summary_df.head(top_n_ig_features)[["feature_name", "mean_relative_importance", "std_relative_importance"]])
+
+        # === Global IG bar plot with the same style as your global SHAP plot ===
+    top_n_ig_features = 50
+    top_features = ig_matrix_sorted.head(top_n_ig_features)
+
+    bar_fill_colors = []
+    bar_error_colors = []
+
+    for name in top_features.index:
+        if name.startswith("img_"):
+            bar_fill_colors.append(image_fill_color)
+            bar_error_colors.append(image_error_color)
+        elif name in clin_cols:
+            bar_fill_colors.append(clinical_fill_color)
+            bar_error_colors.append(clinical_error_color)
+        else:
+            bar_fill_colors.append(protein_fill_color)
+            bar_error_colors.append(protein_error_color)
+
+    plt.rcParams["text.usetex"] = False
+    sns.set(style="ticks", context="paper", font_scale=1.2)
+
+    plt.figure(figsize=(16, 8))
+
+    for i, (mean_val, std_val, fill_color, err_color) in enumerate(zip(
+        top_features["mean_relative_importance"],
+        top_features["std_relative_importance"],
+        bar_fill_colors,
+        bar_error_colors
+    )):
+        plt.bar(
+            i,
+            mean_val,
+            width=0.9,
+            color=fill_color,
+            edgecolor="none"
+        )
+        plt.errorbar(
+            i,
+            mean_val,
+            yerr=std_val,
+            fmt='none',
+            ecolor=err_color,
+            elinewidth=2.5,
+            capsize=5
+        )
+
+    plt.xticks(
+        ticks=range(len(top_features)),
+        labels=top_features.index,
+        rotation=60,
+        ha="right",
+        fontsize=16
+    )
+    plt.yticks(fontsize=16)
+    plt.margins(0.015, tight=True)
+
+    plt.ylabel("Normalized IG values", fontsize=18, fontweight='bold', labelpad=15)
+    plt.xlabel("Features", fontsize=18, fontweight='bold')
+
+    legend_handles = [
+        mpatches.Patch(color=protein_fill_color, label="protein markers"),
+        mpatches.Patch(color=clinical_fill_color, label="clinical variables"),
+        mpatches.Patch(color=image_fill_color, label="image embedding")
+    ]
+    plt.legend(handles=legend_handles, loc="upper right", frameon=False, fontsize=15)
+
+    plt.tight_layout()
+    plt.grid(False)
+
+    plt.savefig(
+        os.path.join(
+            config_args.path_to_save_outputs,
+            "Test",
+            f"global_ig_bar_plot_test_{config_args.name_output_file}.png"
+        ),
+        dpi=300,
+        bbox_inches='tight'
+    )
     plt.close()
     
     sys.stdout.close()
