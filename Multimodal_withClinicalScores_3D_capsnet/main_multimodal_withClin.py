@@ -71,6 +71,39 @@ def save_feature_importance_barplot(summary_df, value_col, output_path, title, t
     plt.savefig(output_path, dpi=300, bbox_inches="tight")
     plt.close()
 
+def get_selected_features_until_threshold(summary_df, cumulative_threshold=0.80):
+    """
+    summary_df must contain:
+      - feature_name
+      - feature_type
+      - relative_importance
+
+    Returns:
+      - full sorted dataframe with cumulative importance
+      - selected features up to the threshold
+      - selected non-image features only
+    """
+    summary_sorted_df = summary_df.sort_values(
+        by="relative_importance",
+        ascending=False
+    ).reset_index(drop=True).copy()
+
+    summary_sorted_df["cumulative_importance"] = (
+        summary_sorted_df["relative_importance"].cumsum()
+    )
+
+    # Keep everything until 80%, including the first feature that crosses 80%
+    selected_df = summary_sorted_df[
+        summary_sorted_df["cumulative_importance"].shift(fill_value=0) < cumulative_threshold
+    ].copy()
+
+    # Keep everything except image features
+    selected_non_image_df = selected_df[
+        ~selected_df["feature_name"].astype(str).str.startswith("img_")
+    ].copy()
+
+    return summary_sorted_df, selected_df, selected_non_image_df
+
 if __name__ == "__main__":
     import argparse
     import os
@@ -194,6 +227,9 @@ if __name__ == "__main__":
     all_metrics_098_sensitivity = []
     false_positive_predictions = {}
     false_positive_prediction_ids = {}
+
+    ig_selected_non_image_per_fold = {}
+    shap_selected_non_image_per_fold = {}
 
     for fold in range(n_folds):
         print(f"\n=== Fold {fold} ===")
@@ -503,7 +539,7 @@ if __name__ == "__main__":
         model.eval()
 
         ig = IntegratedGradients(model)
-        ig_n_steps = 64
+        ig_n_steps = 64 # could be increased but with a higher computational cost
 
         ig_img_list = []
         ig_prot_list = []
@@ -559,7 +595,7 @@ if __name__ == "__main__":
         )
         print(f"IG mean |convergence delta| fold {fold}: {np.abs(ig_delta_values).mean():.6e}")
 
-        # Build summary exactly parallel to your SHAP summary
+        # Build summary
         mean_abs_ig = np.abs(ig_values_all).mean(axis=0)
 
         ig_summary_df = pd.DataFrame({
@@ -578,37 +614,39 @@ if __name__ == "__main__":
 
         ig_summary_df["relative_importance"] = relative_importance_all_ig
 
-        # Save full combined summaries
+        # Sort by relative importance and compute cumulative importance
+        ig_summary_sorted_df, ig_selected_df, ig_selected_non_image_df = get_selected_features_until_threshold(
+            ig_summary_df,
+            cumulative_threshold=0.80
+        )
+
+        # Store selected non-image features for this fold
+        ig_selected_non_image_per_fold[fold] = ig_selected_non_image_df["feature_name"].tolist()
+
+        print(f"IG selected non-image features in fold {fold} under 80% cumulative importance:")
+        print(ig_selected_non_image_per_fold[fold])
+
+        # Save summaries
         ig_summary_df.to_csv(
             os.path.join(ig_output_path, f"ig_summary_test_{config_args.name_output_file}_fold{fold}.csv"),
             index=False
         )
-        ig_summary_df.sort_values(by="relative_importance", ascending=False).to_csv(
+
+        ig_summary_sorted_df.to_csv(
             os.path.join(ig_output_path, f"ig_summary_relative_test_{config_args.name_output_file}_fold{fold}.csv"),
             index=False
         )
 
-        # Save modality-specific summaries
-        for modality in ["image", "protein", "clinical"]:
-            ig_mod_df = ig_summary_df[ig_summary_df["feature_type"] == modality].copy()
-            modality_total = ig_mod_df["mean_abs_ig"].sum()
+        # Optional: save the subset selected up to 80%
+        ig_selected_df.to_csv(
+            os.path.join(ig_output_path, f"ig_selected_until_80_test_{config_args.name_output_file}_fold{fold}.csv"),
+            index=False
+        )
 
-            if modality_total == 0:
-                ig_mod_df["relative_importance_within_modality"] = 0.0
-            else:
-                ig_mod_df["relative_importance_within_modality"] = ig_mod_df["mean_abs_ig"] / modality_total
-
-            ig_mod_df.sort_values(
-                by="relative_importance_within_modality",
-                ascending=False
-            ).to_csv(
-                os.path.join(
-                    ig_output_path,
-                    f"ig_summary_{modality}_test_{config_args.name_output_file}_fold{fold}.csv"
-                ),
-                index=False
-            )
-
+        ig_selected_non_image_df.to_csv(
+            os.path.join(ig_output_path, f"ig_selected_non_image_until_80_test_{config_args.name_output_file}_fold{fold}.csv"),
+            index=False
+        )
         # Save combined top-feature plot
         save_feature_importance_barplot(
             summary_df=ig_summary_df,
@@ -620,26 +658,6 @@ if __name__ == "__main__":
             title=f"Top IG Features (Fold {fold})",
             top_n=30
         )
-
-        # Save per-modality plots
-        for modality in ["image", "protein", "clinical"]:
-            ig_mod_df = ig_summary_df[ig_summary_df["feature_type"] == modality].copy()
-            modality_total = ig_mod_df["mean_abs_ig"].sum()
-            if modality_total == 0:
-                ig_mod_df["relative_importance_within_modality"] = 0.0
-            else:
-                ig_mod_df["relative_importance_within_modality"] = ig_mod_df["mean_abs_ig"] / modality_total
-
-            save_feature_importance_barplot(
-                summary_df=ig_mod_df,
-                value_col="relative_importance_within_modality",
-                output_path=os.path.join(
-                    ig_output_path,
-                    f"ig_bar_plot_{modality}_test_{config_args.name_output_file}_fold{fold}.png"
-                ),
-                title=f"Top {modality.capitalize()} IG Features (Fold {fold})",
-                top_n=30
-            )
 
         print("Shap values for fold", fold)
         ### SHAP values
@@ -690,29 +708,39 @@ if __name__ == "__main__":
         # Añadir columna de importancia relativa al DataFrame
         shap_summary_df["relative_importance"] = relative_importance_all
 
-        # Guardar SHAP summary con importancia relativa
-        shap_summary_df.sort_values(by="relative_importance", ascending=False).to_csv(
+        # Sort by relative importance and compute cumulative importance
+        shap_summary_sorted_df, shap_selected_df, shap_selected_non_image_df = get_selected_features_until_threshold(
+            shap_summary_df,
+            cumulative_threshold=0.80
+        )
+
+        # Store selected non-image features for this fold
+        shap_selected_non_image_per_fold[fold] = shap_selected_non_image_df["feature_name"].tolist()
+
+        print(f"SHAP selected non-image features in fold {fold} under 80% cumulative importance:")
+        print(shap_selected_non_image_per_fold[fold])
+
+        # Save summaries
+        shap_summary_df.to_csv(
+            os.path.join(shap_output_path, f"shap_kernel_summary_test_{config_args.name_output_file}_fold{fold}.csv"),
+            index=False
+        )
+
+        shap_summary_sorted_df.to_csv(
             os.path.join(shap_output_path, f"shap_kernel_summary_relative_test_{config_args.name_output_file}_fold{fold}.csv"),
             index=False
         )
 
-        # Save summary
-        shap_summary_df.to_csv(os.path.join(shap_output_path, f"shap_kernel_summary_test_{config_args.name_output_file}_fold{fold}.csv"), index=False)
+        # Optional: save the subset selected up to 80%
+        shap_selected_df.to_csv(
+            os.path.join(shap_output_path, f"shap_selected_until_80_test_{config_args.name_output_file}_fold{fold}.csv"),
+            index=False
+        )
 
-        # top_n = 20
-        # top_features = shap_summary_df.sort_values(by="mean_abs_shap", ascending=False).head(top_n)
-        # plt.figure(figsize=(10, 6))
-        # bars = plt.barh(top_features["feature_name"], top_features["mean_abs_shap"], color=["#1f77b4" if t == "image" else "#ff7f0e" for t in top_features["feature_type"]])
-        # plt.xlabel("Mean |SHAP value|")
-        # plt.title(f"Top {top_n} Feature Contributions (Fold {fold})")
-        # plt.gca().invert_yaxis()  # Highest bar on top
-        # plt.tight_layout()
-        # plt.grid(True, axis='x', linestyle='--', alpha=0.5)
-        # # Save plot
-        # plot_path = os.path.join(shap_output_path, f"shap_kernel_barplot_test_{config_args.name_output_file}_fold{fold}.png")
-        # plt.savefig(plot_path)
-        # plt.close()
-
+        shap_selected_non_image_df.to_csv(
+            os.path.join(shap_output_path, f"shap_selected_non_image_until_80_test_{config_args.name_output_file}_fold{fold}.csv"),
+            index=False
+        )
         # Plot summary plot (beeswarm)
         plt.figure()
         shap.summary_plot(shap_values, X_test, show=False, max_display=30)
@@ -726,19 +754,6 @@ if __name__ == "__main__":
         plt.tight_layout()
         plt.savefig(os.path.join(shap_output_path, f"shap_bar_plot_test_{config_args.name_output_file}_fold{fold}.png"))
         plt.close()
-
-        # Select one example for the decision plot
-        # sample_index = 0
-        # base_value = shap_values.mean()
-        # sample_shap_values = shap_values[sample_index]
-        # sample_features = X_test.iloc[sample_index]
-
-        # plt.figure()
-        # shap.decision_plot(base_value, sample_shap_values, feature_names=X_test.columns.tolist(), feature_display_range=slice(None), show=False)
-        # plt.tight_layout()
-        # plt.savefig(os.path.join(shap_output_path, f"shap_decision_plot_test_{config_args.name_output_file}_fold{fold}.png"))
-        # plt.close()
-
 
     print("\n=== Final Results ===")
     print("All metrics across for default threshold:", config_args.threshold)
@@ -973,7 +988,7 @@ if __name__ == "__main__":
     print(f"Top {top_n_ig_features} IG features based on mean relative importance:")
     print(ig_global_summary_df.head(top_n_ig_features)[["feature_name", "mean_relative_importance", "std_relative_importance"]])
 
-        # === Global IG bar plot with the same style as your global SHAP plot ===
+    # Global IG bar plot with the same style as your global SHAP plot
     top_n_ig_features = 50
     top_features = ig_matrix_sorted.head(top_n_ig_features)
 
@@ -1053,4 +1068,43 @@ if __name__ == "__main__":
     )
     plt.close()
     
+    print("\nLaTeX table: non-image variables with cumsum 80% (IG vs SHAP)")
+
+    # Keep only non-image features that appear in all folds
+    ig_stable_non_image = set.intersection(
+        *(set(v) for v in ig_selected_non_image_per_fold.values())
+    ) if len(ig_selected_non_image_per_fold) > 0 else set()
+
+    shap_stable_non_image = set.intersection(
+        *(set(v) for v in shap_selected_non_image_per_fold.values())
+    ) if len(shap_selected_non_image_per_fold) > 0 else set()
+
+    # Order them by the global mean ranking, but only after stability was decided per fold
+    ig_top_non_image = [
+        feat for feat in ig_matrix_sorted.index.tolist()
+        if feat in ig_stable_non_image
+    ]
+
+    shap_top_non_image = [
+        feat for feat in shap_matrix_sorted.index.tolist()
+        if feat in shap_stable_non_image
+    ]
+
+    # Make both columns the same length
+    max_len = max(len(ig_top_non_image), len(shap_top_non_image))
+    ig_top_non_image += [""] * (max_len - len(ig_top_non_image))
+    shap_top_non_image += [""] * (max_len - len(shap_top_non_image))
+
+    comparison_df = pd.DataFrame({
+        "IG non-image variables": ig_top_non_image,
+        "SHAP non-image variables": shap_top_non_image
+    })
+
+    latex_table = comparison_df.to_latex(
+        index=False,
+        escape=True,
+        column_format="c\\c"
+    )
+
+    print(latex_table)
     sys.stdout.close()
