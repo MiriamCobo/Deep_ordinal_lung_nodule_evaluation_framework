@@ -12,24 +12,24 @@ from matplotlib.colors import to_rgb, to_hex
 import numpy as np
 
 # === Configuration ===
-name_multimodal="RunDef17feb26_2layersMidConcat_SiLU_NoMidClinDim16ProtMidDim32ImgMidDim_FCC32LN_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_min10valAUC_pat20_seed4.txt"
+name_multimodal="RunDef19march26_2layersMidConcat_SiLU_8_16MidClinDim16ProtMidDim32ImgMidDim_FCC32LN_025Dropout_16_AdamW_LR1_e-2_WeightDecay1e-3_min10valAUC_pat20_seed4.txt"
 name_output_files = {
-    "Multimodal": name_multimodal,
+    "Multimodal": "Run"+name_multimodal,
     "Image and protein": "ProteinImage"+name_multimodal,
     "Image embedding": "ImageOnly"+name_multimodal,
     "Protein markers": "ProteinOnly"+name_multimodal,
-    "Clinical scores": "ClinScOnly"+name_multimodal,
+    "Clinical scores": "ClinicalOnly"+name_multimodal,
 }
-path_to_save_figs = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Figures"
+path_to_save_figs = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinVar/Figures"
 n_folds = 3
 
 # === Base paths for each model ===
 base_paths = {
-    "Multimodal": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Multimodal_clinSc_model/Test",
-    "Image and protein": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ProteinImageModel/Test",
-    "Image embedding": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ImageOnlyModel/Test",
-    "Protein markers": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ProteinOnlyModel/Test",
-    "Clinical scores": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/ClinicalOnlyModel/Test"
+    "Multimodal": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinVar/Multimodal_clinVar_model/Test",
+    "Image and protein": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinVar/ProteinImageModel/Test",
+    "Image embedding": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinVar/ImageOnlyModel/Test",
+    "Protein markers": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinVar/ProteinOnlyModel/Test",
+    "Clinical scores": "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinVar/ClinVarOnlyModel/Test"
 }
 
 # === Custom color palette (green, blue, coral) ===
@@ -97,7 +97,7 @@ for fold in range(n_folds):
 
 
 plt.tight_layout()
-fig_path = os.path.join(path_to_save_figs, "roc_curves_by_fold_AllAblations_clinSc.png")
+fig_path = os.path.join(path_to_save_figs, "roc_curves_by_fold_AllAblations_clinVar.png")
 fig.savefig(fig_path, dpi=300, bbox_inches="tight")
 plt.show()
 
@@ -238,6 +238,5 @@ plt.subplots_adjust(left=0.05, right=0.95, top=0.95, bottom=0.25)
 plt.tight_layout()
 
 # === Guardar figura ===
-output_path = "/gpfs/projects/computacion/cobom/data/protoCapsExtension/Multimodal_fromJune25/Def_models_from3feb26/FCC_2layersMidDim_clinScores/Figures"
-plt.savefig(os.path.join(output_path, "youdenj_barplot_allAblations.png"), bbox_inches="tight", dpi=300)
+plt.savefig(os.path.join(path_to_save_figs, "youdenj_barplot_allAblationsClinVar.png"), bbox_inches="tight", dpi=300)
 plt.show()

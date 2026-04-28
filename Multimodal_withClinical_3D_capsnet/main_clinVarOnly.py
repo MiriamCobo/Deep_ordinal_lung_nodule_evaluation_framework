@@ -439,6 +439,16 @@ if __name__ == "__main__":
         # compute shap values
         model.eval()
         model.cpu()
+        # Define image and protein feature names
+        n_img_feats = np.stack(train_df["image_emb"].values).shape[1]
+        n_prot_feats = len(prot_cols)
+        n_clin_feats = len(clin_cols)
+        image_feature_names = [f"img_{i}" for i in range(n_img_feats)]
+        protein_feature_names = prot_cols.tolist()  # Already valid names from the dataframe
+        clinical_feature_names = clin_cols
+
+        # Concatenate to form full feature name list
+        feature_names = image_feature_names + protein_feature_names + clinical_feature_names
         # inputs 
         X_train = pd.DataFrame(np.concatenate([np.stack(train_df["image_emb"].values), train_df[prot_cols].values, train_df[clin_cols].values], axis=1), columns=feature_names) 
         X_val = pd.DataFrame(np.concatenate([np.stack(val_df["image_emb"].values), val_df[prot_cols].values, val_df[clin_cols].values], axis=1), columns=feature_names) 
@@ -455,18 +465,6 @@ if __name__ == "__main__":
             y2 = model(img2, prot2, clin_emb=clin)
         print("Sanity check - output difference for random inputs with same clinical data:")
         print((y1 - y2).abs().max().item())  # should be 0.0 (or ~1e-8)
-        # columns names
-        n_img_feats = np.stack(train_df["image_emb"].values).shape[1]
-        n_prot_feats = len(prot_cols)
-        n_clin_feats = len(clin_cols)
-
-        # Define image and protein feature names
-        image_feature_names = [f"img_{i}" for i in range(n_img_feats)]
-        protein_feature_names = prot_cols.tolist()  # Already valid names from the dataframe
-        clinical_feature_names = clin_cols
-
-        # Concatenate to form full feature name list
-        feature_names = image_feature_names + protein_feature_names + clinical_feature_names
 
         # inputs
         X_train_clin = train_df[clin_cols].values
@@ -491,9 +489,9 @@ if __name__ == "__main__":
         n_clin = len(clin_cols)
         shap_summary_df = pd.DataFrame({
             "mean_abs_shap": mean_abs_shap,
-            "feature_name": X_test.columns.tolist(),
-            "feature_type": (["image"] * n_img) + (["protein"] * n_prot) + (["clinical"] * n_clin),
-            "feature_index": list(range(X_test.shape[1]))
+            "feature_name": clin_cols,
+            "feature_type": ["clinical"] * len(clin_cols),
+            "feature_index": list(range(len(clin_cols)))
         })
 
         # Normalize SHAP values
@@ -532,14 +530,14 @@ if __name__ == "__main__":
 
         # Plot summary plot (beeswarm)
         plt.figure()
-        shap.summary_plot(shap_values, X_test, show=False, max_display=30)
+        shap.summary_plot(shap_values, X_test_clin, show=False, max_display=30)
         plt.tight_layout()
         plt.savefig(os.path.join(shap_output_path, f"shap_summary_plot_test_{config_args.name_output_file}_fold{fold}.png"))
         plt.close()
 
         # Plot bar plot
         plt.figure()
-        shap.summary_plot(shap_values, X_test, plot_type="bar", show=False, max_display=30)
+        shap.summary_plot(shap_values, X_test_clin, plot_type="bar", show=False, max_display=30)
         plt.tight_layout()
         plt.savefig(os.path.join(shap_output_path, f"shap_bar_plot_test_{config_args.name_output_file}_fold{fold}.png"))
         plt.close()
