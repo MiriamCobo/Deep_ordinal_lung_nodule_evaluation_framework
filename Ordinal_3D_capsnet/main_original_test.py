@@ -236,6 +236,12 @@ if __name__ == "__main__":
             else 1 if row['TimeYears_CT_blood'] in [1, 2, 3]
             else 2,
             axis=1)
+        print(
+            f"Number of patients in indeterminate year 1: {len(df_indet_year1)}\n"
+            f"Number of patients in indeterminate year 2: {len(df_indet_year2)}\n"
+            f"Number of patients in indeterminate year 3: {len(df_indet_year3)}\n"
+            f"Number of false positives: {len(df_false_positive)}"
+        )
         keep_indeterminates=False # we consider indeterminates those diagnosed 1-3 years after the CT/blood collection
         if keep_indeterminates:
             df_merged = df_merged[df_merged['GroupUpdated'].isin(['Lung_Cancer', 'Benign_Nodules', 'IndeterminatePreLungCancer'])]##, 'False_Positive'])] ignore FP for now
