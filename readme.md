@@ -1,11 +1,8 @@
-# Proto-Caps
+# Implementation code of paper "Medically informed ordinal framework for lung nodule assessment validated in a novel cohort"
 
-## Implementation code of paper "Interpretable Medical Image Classification using Prototype Learning and Privileged Information", MICCAI 2023
-
-### Quick start:
-Set up [pylidc](https://pylidc.github.io/install.html), install requirements and run main.py with argument **--train=True**
-After training is finished, run main.py with arguments **--test=True --model_path=<model_path> --epoch=<epoch_number_of_model>**
+## Quick start:
+Set up [pylidc](https://pylidc.github.io/install.html), install requirements, run main.py and configure config.json for training and evaluating on LIDC-IDRI. Then, evaluat on P-ELCAP running main_test.py which requires config_test.json.
 
 Find more parser arguments in main.py to adapt model architecture and algorithm.
 
-If you have any questions, please contact luisa.gallee@uni-ulm.de.
+If you have any questions, please contact cobocano@ifca.unican.es.
