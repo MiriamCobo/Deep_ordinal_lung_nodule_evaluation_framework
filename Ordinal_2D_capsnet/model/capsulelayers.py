@@ -1,7 +1,7 @@
 """
-Some key layers used for constructing a Capsule Network.
+Pytorch implementation of Medically informed ordinal framework for lung nodule assessment validated in a novel cohort
 
-Author: Luisa Gallée, Github: `https://github.com/XRad-Ulm/Proto-Caps`
+Author: Miriam Cobo
 """
 
 import torch

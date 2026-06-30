@@ -1,3 +1,8 @@
+"""
+Pytorch implementation of Medically informed ordinal framework for lung nodule assessment validated in a novel cohort
+
+Author: Miriam Cobo
+"""
 import numpy as np
 import pandas as pd
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, mean_absolute_error, cohen_kappa_score, recall_score, precision_score, root_mean_squared_error, confusion_matrix, f1_score

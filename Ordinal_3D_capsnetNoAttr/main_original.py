@@ -1,10 +1,8 @@
 """
-Pytorch implementation of 3DCaps in paper
-    Interpretable Medical Image Classification using Prototype Learning and Privileged Information .
+Pytorch implementation of Medically informed ordinal framework for lung nodule assessment validated in a novel cohort
 
-Author: 
+Author: Miriam Cobo
 """
-
 import sys
 import torch
 import datetime

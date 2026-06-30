@@ -1,7 +1,8 @@
 """
-Training functions
-"""
+Pytorch implementation of Medically informed ordinal framework for lung nodule assessment validated in a novel cohort
 
+Author: Miriam Cobo
+"""
 import torch
 import numpy as np
 from sklearn.metrics import confusion_matrix

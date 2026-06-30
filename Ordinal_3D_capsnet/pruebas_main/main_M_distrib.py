@@ -1,10 +1,3 @@
-# """
-# Pytorch implementation of 3DCaps in paper
-#     Interpretable Medical Image Classification using Prototype Learning and Privileged Information .
-
-# Author: 
-# """
-
 # import sys
 # import torch
 # import datetime

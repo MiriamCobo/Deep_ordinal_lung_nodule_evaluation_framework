@@ -1,5 +1,7 @@
 """
-Load LIDC-IDRI data in Monai for training CapsNet in 3D with ordinal labels
+Pytorch implementation of Medically informed ordinal framework for lung nodule assessment validated in a novel cohort
+
+Author: Miriam Cobo
 """
 
 import numpy as np

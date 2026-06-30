@@ -6,7 +6,7 @@ import shutil
 
 path_to_images_seg = "/gpfs/projects/computacion/cobom/data/LIVERPOOL"
 df_cur_raw = pd.read_excel('/gpfs/projects/computacion/cobom/data/Excels_Liverpool/UKLS IDs_Groups outcome MD 20260505_Diego1june26.xlsx', 
-                           sheet_name='LungAmbition')
+                           sheet_name='Hoja1')
 # drop rows that only contain nan values
 df_cur_raw = df_cur_raw.dropna(how='all')
 valid_ids = set(df_cur_raw['Bytesnet ID'].astype(str))
@@ -27,97 +27,123 @@ df_cur_raw['Group'] = np.where(
 )
 print("Counts in the new column Group", df_cur_raw['Group'].value_counts(dropna=False))
 def find_and_copy_nrrd_files(src_root_dirs, dst_root):
-    patient_count = 0  # Counter for the number of patients
-    patient_data = []  # List to store patient information
-    all_sub_dir_names = []  # List to store all encountered subdirectory names for each patient
-    unique_sub_dir_names = set()  # Set to store unique subdirectory names
+    patient_count = 0
+    patient_data = []
+    all_sub_dir_names = []
+    unique_sub_dir_names = set()
 
-    # Loop over each source root directory
+    valid_ct_folders = {
+        "ct_blood",
+        "ct blood",
+        "ct blood and diag",
+        "ct_blood and diag",
+        "ct blood and diag"
+    }
+
+    valid_ids = set(df_cur_raw['Bytesnet ID'].astype(str))
+
     for src_root in src_root_dirs:
-        group_name = os.path.basename(src_root)  # Get the group name from the directory name
-        
-        # Walk through the root directory
-        for root, dirs, files in os.walk(src_root):
-            for dir_name in dirs:
-                # Check if the directory name is a number (patient ID)
-                try:
-                    if dir_name in valid_ids:
-                        patient_dir = os.path.join(root, dir_name)
-                        patient_info = {
-                            "Patient_ID": dir_name,
-                            "Group": df_cur_raw.loc[df_cur_raw['Bytesnet ID'] == dir_name, 'Group'].values[0],
-                            "Sub_dir": None,
-                            "NRRD": "no",
-                            "SEG": "no"
-                        }
 
-                        # Collect subdirectories directly within the patient directory
-                        sub_dirs_found = []
-                        for sub_dir in os.listdir(patient_dir):
-                            sub_dir_path = os.path.join(patient_dir, sub_dir)
-                            if os.path.isdir(sub_dir_path):
-                                sub_dirs_found.append(sub_dir)
-                                unique_sub_dir_names.add(sub_dir)  # Add to the set of unique subdirectory names
-                                # if sub_dir in ['CT_23-03-2015 (3 NODULOS)']: #### REVISAR ESTO PARA LEER CADA NODULO POR SEPARADO!
-                                #     print(f"Skipping subdirectory: {sub_dir}, corresponding to patient {patient_dir}")
-                                if sub_dir in ["CT_blood", "CT Blood and Diag", 'CT Blood', 'CT_Blood and Diag', 'CT_Blood',
-                                            'CT_Blood and diag', 'CT Blood and diag', 'CT_Blood and dIAG', 'Date_CT_blood']:
-                                    nrrd_dir = os.path.join(sub_dir_path, "NRRD")
-                                    if os.path.exists(nrrd_dir):
-                                        # Update patient info with the found subdirectory
-                                        patient_info["Sub_dir"] = sub_dir
+        for dir_name in os.listdir(src_root):
+            patient_dir = os.path.join(src_root, dir_name)
 
-                                        # List the files in the NRRD directory
-                                        nrrd_files = os.listdir(nrrd_dir)
-                                        nrrd_file_found = False
-                                        seg_file_found = False
+            if not os.path.isdir(patient_dir):
+                continue
 
-                                        for file_name in nrrd_files:
-                                            if file_name.endswith('.nrrd'):
-                                                if '_SE' in file_name or '_seg' in file_name or "_Seg" in file_name:
-                                                    seg_file_found = True
-                                                else:
-                                                    nrrd_file_found = True
+            if dir_name not in valid_ids:
+                continue
 
-                                                # Create the corresponding group directory in the destination root
-                                                dst_group_dir = os.path.join(dst_root, patient_group_excel)
-                                                dst_patient_dir = os.path.join(dst_group_dir, dir_name)
-                                                os.makedirs(dst_patient_dir, exist_ok=True)
+            patient_info = {
+                "Patient_ID": dir_name,
+                "Group": df_cur_raw.loc[
+                    df_cur_raw['Bytesnet ID'] == dir_name,
+                    'Group'
+                ].values[0],
+                "Sub_dir": None,
+                "NRRD": "no",
+                "SEG": "no"
+            }
 
-                                                # Copy the required files to the destination directory
-                                                src_file = os.path.join(nrrd_dir, file_name)
-                                                dst_file = os.path.join(dst_patient_dir, file_name)
-                                                shutil.copy(src_file, dst_file)
+            sub_dirs_found = []
+            patient_found_files = False
 
-                                        # Update patient info based on found files
-                                        patient_info["NRRD"] = "yes" if nrrd_file_found else "no"
-                                        patient_info["SEG"] = "yes" if seg_file_found else "no"
-                                    # update patient count
-                                    patient_count += 1
-                                else:
-                                    print(f"Skipping subdirectory: {sub_dir}, corresponding to patient {patient_dir}")
-                        all_sub_dir_names.append({
-                            "Patient_ID": dir_name,
-                            "Group": patient_group_excel,
-                            "Sub_dirs": sub_dirs_found
-                        })
-                        
-                        # Append the patient information to the list
-                        patient_data.append(patient_info)
-                    # else:
-                    #     print(f"Skipping directory: {dir_name}, corresponding to root {root}")
-                    #     if int(dir_name) not in df_cur_raw['ID_imagingData'].values:
-                    #             print(f"Patient {dir_name} not in the excel file")
-                except ValueError:
-                    pass
+            for sub_dir in os.listdir(patient_dir):
+                sub_dir_path = os.path.join(patient_dir, sub_dir)
+
+                if not os.path.isdir(sub_dir_path):
+                    continue
+
+                sub_dirs_found.append(sub_dir)
+                unique_sub_dir_names.add(sub_dir)
+
+                if sub_dir.strip().lower() not in valid_ct_folders:
+                    continue
+
+                # -------------------------------
+                # CHECK NRRD DIRECTORY EXISTS
+                # -------------------------------
+                expected_nrrd_path = os.path.join(sub_dir_path, "NRRD")
+
+                if not os.path.exists(expected_nrrd_path):
+                    existing_folders = [
+                        d for d in os.listdir(sub_dir_path)
+                        if os.path.isdir(os.path.join(sub_dir_path, d))
+                    ]
+
+                    print(
+                        f"[WARNING] Missing NRRD folder for patient {dir_name} in {sub_dir_path}\n"
+                        f"           Available folders: {existing_folders}"
+                    )
+                    continue
+
+                patient_info["Sub_dir"] = sub_dir
+
+                nrrd_files = os.listdir(expected_nrrd_path)
+
+                nrrd_file_found = False
+                seg_file_found = False
+
+                dst_group_dir = os.path.join(dst_root, patient_info["Group"])
+                dst_patient_dir = os.path.join(dst_group_dir, dir_name)
+                os.makedirs(dst_patient_dir, exist_ok=True)
+
+                for file_name in nrrd_files:
+                    if not file_name.lower().endswith(".nrrd"):
+                        continue
+
+                    src_file = os.path.join(expected_nrrd_path, file_name)
+                    dst_file = os.path.join(dst_patient_dir, file_name)
+
+                    shutil.copy(src_file, dst_file)
+
+                    if "_seg" in file_name.lower():
+                        seg_file_found = True
+                    else:
+                        nrrd_file_found = True
+
+                patient_info["NRRD"] = "yes" if nrrd_file_found else "no"
+                patient_info["SEG"] = "yes" if seg_file_found else "no"
+
+                patient_found_files = True
+
+            all_sub_dir_names.append({
+                "Patient_ID": dir_name,
+                "Group": patient_info["Group"],
+                "Sub_dirs": sub_dirs_found
+            })
+
+            if patient_found_files:
+                patient_count += 1
+
+            patient_data.append(patient_info)
+
     print(f"Total number of patients: {patient_count}")
-                    
 
-    # Create DataFrames from the collected data
-    df_patient_info = pd.DataFrame(patient_data)
-    df_sub_dirs = pd.DataFrame(all_sub_dir_names)
-    
-    return df_patient_info, df_sub_dirs, list(unique_sub_dir_names)
+    return (
+        pd.DataFrame(patient_data),
+        pd.DataFrame(all_sub_dir_names),
+        list(unique_sub_dir_names)
+    )
 
 # Define the source root directories and the destination root directory
 source_roots = ["/home/ubuntu/tenerife/data/nextcloud/LungAmbition/LUNG AMBITION ALLIANCE/Benign_Nodules",
