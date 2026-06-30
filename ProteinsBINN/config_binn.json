@@ -1,6 +1,0 @@
-{
-    "gpu_device": "cuda:0",
-    "model_name": "Model21feb_split1",
-    "path_to_save_outputs": "/gpfs/projects/computacion/cobom/data/LungAmbition/Proteinas/Data_for_BINN_Diego/Reproduce_BINN_Diego",
-    "splitnumber": 1
-}
